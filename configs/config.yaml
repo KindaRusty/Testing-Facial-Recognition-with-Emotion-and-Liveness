@@ -1,5 +1,5 @@
-# Cấu hình chung cho toàn hệ thống. Mọi đường dẫn tính từ thư mục gốc của repo.
-# Quy tắc: KHÔNG hard-code đường dẫn/ngưỡng trong code - luôn đọc từ file này.
+# Shared configuration for the whole system. All paths are relative to the repository root.
+# Rule: never hard-code paths or thresholds in code - always read them from this file.
 
 paths:
   data_root: data
@@ -9,37 +9,37 @@ paths:
   unknown_snapshots: app_data/unknown
 
 face:
-  size: 112          # kích thước ảnh mặt đã căn chỉnh mà detector trả về (RGB, 112x112)
-  margin: 0.20       # nới khung mặt thêm 20% mỗi chiều - PHẢI khớp cách crop của dataset train
+  size: 112          # side length of the aligned RGB face crop returned by the detector
+  margin: 0.20       # enlarge the face box by 20% per side - MUST match the cropping of the training data
   min_confidence: 0.6
 
-recognition:          # Thành viên 1
-  model: arcface      # softmax | triplet | arcface - chọn theo kết quả AUC tốt nhất
+recognition:          # Member 1
+  model: arcface      # softmax | triplet | arcface - pick the one with the best AUC
   backbone: resnet18
   embedding_dim: 512
   input_size: 112
   weights: weights/recognition/arcface_best.pth
   metric: cosine      # cosine | euclidean
-  threshold: 0.45     # TẠM THỜI - cập nhật từ đường ROC (results/tables/recognition_auc.csv)
+  threshold: 0.45     # PLACEHOLDER - update from the ROC curve (results/tables/recognition_auc.csv)
 
-liveness:             # Thành viên 2
+liveness:             # Member 2
   backbone: mobilenetv3_small_100
   input_size: 112
   weights: weights/liveness/mobilenetv3_best.pth
   threshold: 0.50     # score >= threshold -> REAL
-  smooth_window: 10   # trung bình score qua N frame gần nhất
+  smooth_window: 10   # average the score over the last N frames
 
-emotion:              # Thành viên 3
+emotion:              # Member 3
   backbone: resnet18
-  input_size: 48      # FER-2013 gốc là 48x48 grayscale; ResNet-18 tự phóng lên 96 bên trong inference
+  input_size: 48      # FER-2013 native size is 48x48 grayscale; ResNet-18 upsamples to 96 inside inference
   weights: weights/emotion/resnet18_best.pth
   labels: [angry, disgust, fear, happy, sad, surprise, neutral]
-  every_n_frames: 3   # chỉ chạy emotion mỗi 3 frame để giữ FPS
+  every_n_frames: 3   # run emotion only every 3rd frame to keep FPS up
 
-app:                  # Thành viên 4
+app:                  # Member 4
   camera_index: 0
-  use_dummy_models: true            # true trong tuần 1-2; chuyển false khi có weights thật
-  attendance_cooldown_minutes: 30   # không ghi điểm danh trùng trong khoảng này
-  live_frames_required: 8           # phải REAL liên tục N frame mới ghi điểm danh
-  registration_samples: 8           # số ảnh chụp khi đăng ký người mới
-  unknown_alert_count: 3            # người lạ xuất hiện >= N lần -> cảnh báo (innovation TV4)
+  use_dummy_models: true            # true in weeks 1-2; set to false once real weights exist
+  attendance_cooldown_minutes: 30   # do not log the same person twice within this window
+  live_frames_required: 8           # face must be REAL for N consecutive frames before logging attendance
+  registration_samples: 8           # number of captures taken when registering a new person
+  unknown_alert_count: 3            # unknown visitor seen >= N times -> raise an alert (Member 4 innovation)

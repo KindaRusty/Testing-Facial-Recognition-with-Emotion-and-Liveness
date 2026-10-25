@@ -24,18 +24,18 @@
 **File cần tạo:**
 ```
 src/smartattend/app/
-├── main.py           # điểm chạy:  python -m smartattend.app.main
-├── detector.py       # MediaPipeFaceDetector(FaceDetector): phát hiện + căn chỉnh + crop 112
-├── models_loader.py  # đọc config -> trả về model thật hoặc model giả (fallback có cảnh báo)
-├── tracker.py        # theo dõi khuôn mặt qua các frame (IoU) để làm mượt theo từng người
-├── pipeline.py       # gọi 3 model, làm mượt, quyết định điểm danh. KHÔNG phụ thuộc Qt -> test được
+├── main.py           # entry point:  python -m smartattend.app.main
+├── detector.py       # MediaPipeFaceDetector(FaceDetector): detect + align + crop to 112
+├── models_loader.py  # reads config -> returns real or dummy models (falls back with a warning)
+├── tracker.py        # IoU face tracking across frames for per-person smoothing
+├── pipeline.py       # runs the 3 models, smoothing, attendance decisions. NO Qt dependency -> testable
 ├── database.py       # SQLite
-├── video_thread.py   # QThread: đọc webcam + chạy pipeline, phát signal về GUI
-├── main_window.py    # cửa sổ chính
-├── dialogs.py        # hộp thoại đăng ký
-├── alerts.py         # (innovation) cảnh báo người lạ
-├── reports.py        # (innovation) xuất CSV/Excel
-└── assets/emotions/  # icon do TV3 cung cấp
+├── video_thread.py   # QThread: reads the webcam, runs the pipeline, emits signals to the GUI
+├── main_window.py    # main window
+├── dialogs.py        # registration dialog
+├── alerts.py         # (innovation) unknown-visitor alerts
+├── reports.py        # (innovation) CSV/Excel export
+└── assets/emotions/  # icons provided by TV3
 ```
 
 ---
@@ -59,7 +59,7 @@ src/smartattend/app/
 
 | Ngày | Việc | Giờ |
 |---|---|---|
-| T2 2 – T3 3 | **Luồng đăng ký** (mục 3.4): banner "Người lạ", hộp thoại, chụp 8 ảnh có kiểm tra chất lượng | 4 |
+| T2 2 – T3 3 | **Luồng đăng ký** (mục 3.4): banner "Unknown person", hộp thoại, chụp 8 ảnh có kiểm tra chất lượng | 4 |
 | T4 4 | **So khớp** (mục 3.5) + hiển thị tên/điểm số | 2 |
 | T5 5 | `tracker.py` + **logic điểm danh** (mục 3.6): REAL liên tục N frame + cooldown | 3 |
 | T6 6 | Bảng điều khiển bên phải: tên, badge liveness, icon cảm xúc, danh sách điểm danh hôm nay | 2,5 |
@@ -95,10 +95,10 @@ Ghép group report (T4 25), kiểm tra ≤ 12 trang, định dạng; chuẩn b�
 ### 3.1 Phát hiện và căn chỉnh mặt
 
 ```
-frame BGR ──► MediaPipe FaceDetection (model_selection=0: gần camera, < 2 m)
-          ──► box + 6 keypoint (2 mắt, mũi, miệng, 2 tai)
-          ──► xoay ảnh sao cho đường nối 2 mắt nằm ngang (căn chỉnh)
-          ──► nới box theo face.margin, cắt hình vuông
+frame BGR ──► MediaPipe FaceDetection (model_selection=0: close range, < 2 m)
+          ──► box + 6 keypoints (2 eyes, nose, mouth, 2 ears)
+          ──► rotate so the line between the eyes is horizontal (alignment)
+          ──► enlarge the box by face.margin, crop a square
           ──► resize 112×112, BGR → RGB ──► DetectedFace(box, face, score)
 ```
 
@@ -114,7 +114,7 @@ frame BGR ──► MediaPipe FaceDetection (model_selection=0: gần camera, < 
 │   frame = cap.read()                                   │
 │   faces = detector.detect(frame)                       │
 │   results = pipeline.process(frame_idx, faces)         │──signal(QImage, results)──► MainWindow (GUI thread)
-└────────────────────────────────────────────────────────┘                           chỉ VẼ, không tính toán
+└────────────────────────────────────────────────────────┘                           DRAWS only, no inference
 ```
 
 **Không bao giờ chạy model trong GUI thread.** Giao diện sẽ đơ và có thể crash khi quay video.
@@ -123,38 +123,38 @@ frame BGR ──► MediaPipe FaceDetection (model_selection=0: gần camera, < 
 
 ```
 ┌───────────────────────────────────────────┬──────────────────────────┐
-│                                           │  👤 Nguyễn Văn A          │
+│                                           │  👤 John Smith            │
 │                                           │  ID: EMP001  (0.87)      │
 │        VIDEO WEBCAM                       │  ─────────────────────── │
-│        + khung mặt màu:                   │  🟢 REAL (0.96)           │
-│          xanh = nhân viên + REAL          │  ─────────────────────── │
-│          vàng = người lạ                  │  😊 Happy (0.78)          │
-│          đỏ  = SPOOF                      │  ─────────────────────── │
-│                                           │  ✅ Đã điểm danh 08:31    │
+│        + coloured face box:               │  🟢 REAL (0.96)           │
+│          green  = employee + REAL         │  ─────────────────────── │
+│          yellow = unknown person          │  😊 Happy (0.78)          │
+│          red    = SPOOF                   │  ─────────────────────── │
+│                                           │  ✅ Checked in at 08:31   │
 │                                           │                          │
-├───────────────────────────────────────────┤  Hôm nay (12):           │
-│ ⚠️ Người lạ – bấm [Đăng ký] để thêm mới     │  08:31 Nguyễn Văn A      │
-├───────────────────────────────────────────┤  08:29 Trần Thị B ...    │
-│ [Đăng ký]  [Lịch sử]  [Dashboard]  [Xuất báo cáo]  [Cài đặt]  FPS 14 │
+├───────────────────────────────────────────┤  Today (12):             │
+│ ⚠️ Unknown person – click [Register]       │  08:31 John Smith        │
+├───────────────────────────────────────────┤  08:29 Jane Doe ...      │
+│ [Register] [History] [Dashboard] [Export report] [Settings]   FPS 14 │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
 ### 3.4 Luồng đăng ký (kịch bản "tuyển nhân viên mới")
 
-1. Một mặt REAL không khớp ai trong ≥ 2 giây → hiện banner vàng "Người lạ".
-2. Bấm **[Đăng ký]** → hộp thoại nhập **Họ tên** và **Mã nhân viên**.
-3. **Chụp 8 ảnh** trong khoảng 3 giây, nhắc người dùng "quay đầu nhẹ sang trái/phải". Mỗi ảnh phải đạt:
+1. Một mặt REAL không khớp ai trong ≥ 2 giây → hiện banner vàng "Unknown person".
+2. Bấm **[Register]** → hộp thoại nhập **Full name** và **Employee ID**.
+3. **Chụp 8 ảnh** trong khoảng 3 giây, nhắc người dùng "Turn your head slightly left/right". Mỗi ảnh phải đạt:
    - detector score ≥ 0,8
    - không mờ: phương sai Laplacian > ngưỡng (ví dụ 80)
    - liveness = REAL
 4. Embedding mẫu = **trung bình 8 embedding, rồi chuẩn hoá L2 lại**. Lưu cả 8 embedding và bản trung bình.
-5. **Kiểm tra trùng:** nếu mẫu mới khớp một nhân viên đã có (≥ ngưỡng) → cảnh báo "Có thể đã đăng ký với tên X".
+5. **Kiểm tra trùng:** nếu mẫu mới khớp một nhân viên đã có (≥ ngưỡng) → cảnh báo "Possibly already registered as X".
 
 ### 3.5 So khớp
 
 ```python
-# templates: (N, 512) đã chuẩn hoá L2, nạp từ DB vào RAM khi khởi động
-scores = templates @ emb                 # cosine cho cả N người trong 1 phép nhân ma trận
+# templates: (N, 512) L2-normalised, loaded from the DB into memory at startup
+scores = templates @ emb                 # cosine against all N people in one matrix product
 best = scores.argmax()
 name = names[best] if scores[best] >= cfg["recognition"]["threshold"] else "Unknown"
 ```
@@ -182,7 +182,7 @@ CREATE TABLE IF NOT EXISTS embeddings (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
     vector      BLOB NOT NULL,          -- np.float32(512).tobytes()
-    is_template INTEGER NOT NULL DEFAULT 0   -- 1 = bản trung bình dùng để so khớp
+    is_template INTEGER NOT NULL DEFAULT 0   -- 1 = averaged template used for matching
 );
 CREATE TABLE IF NOT EXISTS attendance (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -201,7 +201,7 @@ CREATE TABLE IF NOT EXISTS emotion_log (          -- innovation TV3
 );
 CREATE TABLE IF NOT EXISTS unknown_events (       -- innovation TV4
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    visitor_key   INTEGER NOT NULL,     -- cùng một người lạ -> cùng key (gom cụm embedding)
+    visitor_key   INTEGER NOT NULL,     -- same unknown visitor -> same key (embedding clustering)
     timestamp     TEXT NOT NULL,
     event_type    TEXT NOT NULL,        -- 'unknown' | 'spoof_attempt'
     snapshot_path TEXT
@@ -240,7 +240,7 @@ CREATE TABLE IF NOT EXISTS unknown_events (       -- innovation TV4
 **Phương pháp:**
 1. **Gom người lạ theo cụm:** khi gặp mặt REAL không khớp nhân viên nào, so embedding với các *người lạ* đã gặp (cùng ngưỡng). Khớp → cùng `visitor_key`, tăng số lần xuất hiện; không khớp → tạo `visitor_key` mới. Nhờ vậy một người lạ đứng trước camera 1 phút **không** bị tính thành 900 sự kiện.
 2. **Cảnh báo:** người lạ xuất hiện ≥ `unknown_alert_count` lần, **hoặc** có **tấn công giả mạo** (SPOOF liên tục) → lưu ảnh vào `app_data/unknown/`, ghi `unknown_events`, hiện panel cảnh báo đỏ kèm ảnh thu nhỏ, phát âm thanh.
-3. **Báo cáo:** nút [Xuất báo cáo] → chọn khoảng ngày → file Excel (`pandas` + `openpyxl`) gồm 3 sheet: *Điểm danh* (giờ vào, **đi muộn** nếu sau giờ quy định, ví dụ 09:00), *Vắng mặt*, *Sự kiện an ninh*.
+3. **Báo cáo:** nút [Export report] → chọn khoảng ngày → file Excel (`pandas` + `openpyxl`) gồm 3 sheet: *Attendance* (giờ vào, cột **Late** nếu sau giờ quy định, ví dụ 09:00), *Absences*, *Security events*.
 
 **Đánh giá:**
 

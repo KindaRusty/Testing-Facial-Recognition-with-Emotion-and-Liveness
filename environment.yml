@@ -1,9 +1,9 @@
-# Bước 1:  conda env create -f environment.yml   ->   conda activate smartattend
-# Bước 2:  cài PyTorch theo loại máy (docs/01_SETUP_MOI_TRUONG.md, Bước 5) - PHẢI làm trước bước 3
-# Bước 3:  pip install -r requirements.txt  &&  pip install -e .
+# Step 1:  conda env create -f environment.yml   ->   conda activate smartattend
+# Step 2:  install PyTorch for your machine (docs/01_SETUP_MOI_TRUONG.md, step 5) - MUST happen before step 3
+# Step 3:  pip install -r requirements.txt  &&  pip install -e .
 #
-# Không gộp requirements vào file này: timm phụ thuộc torch, nếu cài trước thì pip sẽ
-# tự kéo bản torch mặc định (trên Windows là bản CPU-only) và bỏ qua GPU.
+# requirements.txt is intentionally not included here: timm depends on torch, so installing it first
+# makes pip pull the default torch build (CPU-only on Windows) and silently ignore the GPU.
 name: smartattend
 channels:
   - conda-forge

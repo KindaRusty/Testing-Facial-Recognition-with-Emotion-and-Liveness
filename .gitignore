@@ -8,16 +8,16 @@ dist/
 .pytest_cache/
 .ruff_cache/
 
-# ---- Môi trường ảo ----
+# ---- Virtual environments ----
 .venv/
 venv/
 env/
 
-# ---- Dữ liệu: KHÔNG BAO GIỜ commit (quá nặng + có ảnh khuôn mặt) ----
+# ---- Datasets: NEVER commit (too large + contains real faces) ----
 data/**
 !data/README.md
 
-# ---- Trọng số model: chia sẻ qua Google Drive, không qua git ----
+# ---- Model weights: shared via Google Drive, not git ----
 weights/**
 !weights/README.md
 *.pth
@@ -25,24 +25,24 @@ weights/**
 *.ckpt
 *.onnx
 
-# ---- Dữ liệu runtime của app (database, ảnh người lạ) ----
+# ---- App runtime data (database, unknown-face snapshots) ----
 app_data/**
 !app_data/README.md
 *.db
 *.sqlite
 
-# ---- Bí mật ----
+# ---- Secrets ----
 kaggle.json
 .env
 
-# ---- Notebook / IDE / OS ----
+# ---- Notebooks / IDE / OS ----
 .ipynb_checkpoints/
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 
-# ---- Video demo ----
+# ---- Demo videos ----
 *.mp4
 *.mkv
 *.mov

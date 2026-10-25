@@ -1,6 +1,7 @@
-"""Kiểm tra môi trường của từng thành viên. Chạy:  python scripts/check_env.py
+"""Check each member's environment.
 
-Mỗi người chạy và gửi ảnh chụp kết quả vào nhóm chat trước hết thứ Ba 27/10.
+Usage:  python scripts/check_env.py
+Every member runs this and posts a screenshot of the output to the group chat.
 """
 
 from __future__ import annotations
@@ -27,9 +28,9 @@ def check_python() -> None:
     if (v.major, v.minor) == (3, 11):
         report(OK, f"Python {platform.python_version()}")
     elif (3, 10) <= (v.major, v.minor) <= (3, 12):
-        report(WARN, f"Python {platform.python_version()} - chạy được, nhưng nhóm thống nhất 3.11")
+        report(WARN, f"Python {platform.python_version()} - works, but the team standard is 3.11")
     else:
-        report(FAIL, f"Python {platform.python_version()} - cần 3.10-3.12 (mediapipe chưa hỗ trợ bản khác)")
+        report(FAIL, f"Python {platform.python_version()} - need 3.10-3.12 (mediapipe does not support other versions)")
 
 
 def check_packages() -> None:
@@ -44,12 +45,12 @@ def check_packages() -> None:
             mod = importlib.import_module(module)
             report(OK, f"{pip_name} {getattr(mod, '__version__', '')}")
         except Exception as e:  # noqa: BLE001 - any import failure is a setup problem
-            report(FAIL, f"{pip_name} - không import được ({e.__class__.__name__}: {e})")
+            report(FAIL, f"{pip_name} - import failed ({e.__class__.__name__}: {e})")
 
     try:
         import numpy
         if int(numpy.__version__.split(".")[0]) >= 2:
-            report(FAIL, "numpy >= 2 sẽ làm hỏng mediapipe -> pip install numpy==1.26.4")
+            report(FAIL, "numpy >= 2 breaks mediapipe -> pip install numpy==1.26.4")
     except ImportError:
         pass
 
@@ -60,11 +61,11 @@ def check_torch_device() -> None:
     except ImportError:
         return
     if torch.cuda.is_available():
-        report(OK, f"GPU CUDA: {torch.cuda.get_device_name(0)}")
+        report(OK, f"CUDA GPU: {torch.cuda.get_device_name(0)}")
     elif getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
-        report(OK, "GPU Apple MPS (Mac M-series)")
+        report(OK, "Apple MPS GPU (M-series Mac)")
     else:
-        report(WARN, "Không có GPU - chạy app được, nhưng TRAIN nên dùng Colab/Kaggle")
+        report(WARN, "No GPU - the app will run, but train on Colab/Kaggle")
 
 
 def check_folders() -> None:
@@ -82,7 +83,7 @@ def check_datasets() -> None:
     for name in ("face_kaggle", "spoof_public", "spoof_selfcollected", "emotion_fer2013"):
         folder = raw / name
         has_data = folder.exists() and any(p.name != ".gitkeep" for p in folder.iterdir())
-        report(OK if has_data else WARN, f"data/raw/{name} {'có dữ liệu' if has_data else 'đang trống'}")
+        report(OK if has_data else WARN, f"data/raw/{name} {'has data' if has_data else 'is empty'}")
 
 
 if __name__ == "__main__":
@@ -93,5 +94,5 @@ if __name__ == "__main__":
     check_folders()
     check_datasets()
     print("=" * 60)
-    print("TẤT CẢ ĐỀU ỔN" if problems == 0 else f"CÓ {problems} LỖI CẦN SỬA - xem docs/01_SETUP_MOI_TRUONG.md mục 10")
+    print("ALL GOOD" if problems == 0 else f"{problems} PROBLEM(S) TO FIX - see docs/01_SETUP_MOI_TRUONG.md section 12")
     sys.exit(1 if problems else 0)

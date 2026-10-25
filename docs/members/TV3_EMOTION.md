@@ -23,11 +23,11 @@
 **File cần tạo:**
 ```
 src/smartattend/emotion/
-├── dataset.py       # FER-2013 ImageFolder, chia val từ train (stratified), augmentation
+├── dataset.py       # FER-2013 ImageFolder, stratified val split from train, augmentation
 ├── models.py        # MiniXception, ResNet18Emotion
 ├── train.py
-├── evaluate.py      # accuracy, macro-F1, recall từng lớp, confusion matrix
-├── trends.py        # (innovation) làm mượt, thống kê, biểu đồ xu hướng
+├── evaluate.py      # accuracy, macro-F1, per-class recall, confusion matrix
+├── trends.py        # (innovation) smoothing, statistics, trend charts
 └── inference.py     # TorchEmotionClassifier(EmotionClassifier)
 src/smartattend/common/plot_style.py
 src/smartattend/app/assets/emotions/{angry,disgust,fear,happy,sad,surprise,neutral}.png

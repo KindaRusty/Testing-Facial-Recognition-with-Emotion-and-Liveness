@@ -1,6 +1,6 @@
-# Môi trường CLOUD (Google Colab / Kaggle Notebook) chỉ để TRAIN.
-# torch, torchvision, numpy đã có sẵn trên Colab/Kaggle -> không cài lại (tránh lệch phiên bản CUDA).
-# Không cần mediapipe / PyQt5 trên cloud.
+# CLOUD environment (Google Colab / Kaggle Notebook), used for TRAINING only.
+# torch, torchvision and numpy are preinstalled on Colab/Kaggle -> do not reinstall them
+# (avoids CUDA version mismatches). mediapipe and PyQt5 are not needed in the cloud.
 
 timm==1.0.9
 scikit-learn

@@ -23,13 +23,13 @@
 **File cần tạo:**
 ```
 src/smartattend/liveness/
-├── extract_frames.py   # video tự quay -> frame -> detector của TV4 -> mặt 112×112 -> data/processed/spoof/
-├── dataset.py          # gộp dataset công khai + tự quay; chia train/val THEO NGƯỜI
+├── extract_frames.py   # self-recorded video -> frames -> TV4's detector -> 112×112 faces -> data/processed/spoof/
+├── dataset.py          # merges public + self-collected data; train/val split BY PERSON
 ├── models.py           # mobilenetv3 (timm) + SmallCNN
 ├── train.py
-├── evaluate.py         # APCER/BPCER/ACER/AUC, chia theo loại tấn công
-├── challenge.py        # (innovation) EAR, phát hiện chớp mắt, quay đầu
-└── inference.py        # TorchLivenessChecker(LivenessChecker) + làm mượt theo thời gian
+├── evaluate.py         # APCER/BPCER/ACER/AUC, broken down by attack type
+├── challenge.py        # (innovation) EAR, blink and head-turn detection
+└── inference.py        # TorchLivenessChecker(LivenessChecker) + temporal smoothing
 ```
 
 ---
@@ -173,7 +173,7 @@ Ví dụ: `p02_phone_dim_near_cam1.mp4`
 2. **Eye Aspect Ratio:** `EAR = (‖p2−p6‖ + ‖p3−p5‖) / (2‖p1−p4‖)`. Chỉ số landmark: mắt trái `[33, 160, 158, 133, 153, 144]`, mắt phải `[362, 385, 387, 263, 373, 380]`.
 3. **Chớp mắt** = EAR < 0,21 trong ≥ 2 frame liên tiếp, sau đó mở lại. Hiệu chỉnh ngưỡng theo dữ liệu nhóm.
 4. **Quay đầu** = vị trí mũi lệch sang trái/phải so với tâm khung mặt vượt một tỉ lệ nhất định.
-5. **Thử thách ngẫu nhiên:** ví dụ "Chớp mắt 2 lần", "Quay đầu sang trái", "Quay sang phải rồi chớp mắt". Thời gian chờ 5 giây.
+5. **Thử thách ngẫu nhiên:** ví dụ "Blink twice", "Turn your head left", "Turn right, then blink". Thời gian chờ 5 giây.
 6. **Quyết định:** chỉ ghi điểm danh khi **model REAL** *và* **vượt qua thử thách**.
 
 **Đánh giá (đưa vào individual report):**

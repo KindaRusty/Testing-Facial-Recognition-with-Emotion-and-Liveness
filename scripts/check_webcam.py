@@ -1,6 +1,7 @@
-"""Kiểm tra webcam + MediaPipe face detection. Chạy:  python scripts/check_webcam.py
+"""Check the webcam and MediaPipe face detection.
 
-Hiện khung mặt và FPS. Nhấn Q để thoát. Thêm --camera 1 nếu máy có nhiều camera.
+Usage:  python scripts/check_webcam.py [--camera 1]
+Shows face boxes and FPS. Press Q to quit.
 """
 
 from __future__ import annotations
@@ -20,8 +21,8 @@ def main() -> None:
     cap = cv2.VideoCapture(args.camera)
     if not cap.isOpened():
         raise SystemExit(
-            f"Không mở được camera {args.camera}. Thử --camera 1, đóng Zoom/Teams, "
-            "hoặc cấp quyền camera cho Terminal/VS Code (macOS: System Settings > Privacy > Camera)."
+            f"Cannot open camera {args.camera}. Try --camera 1, close Zoom/Teams, "
+            "or grant camera access to Terminal/VS Code (macOS: System Settings > Privacy > Camera)."
         )
 
     detector = mp.solutions.face_detection.FaceDetection(model_selection=0, min_detection_confidence=0.6)

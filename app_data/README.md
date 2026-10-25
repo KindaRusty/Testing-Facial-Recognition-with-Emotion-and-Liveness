@@ -1,6 +1,6 @@
-# app_data/ — dữ liệu runtime của ứng dụng (không commit)
+# app_data/ - application runtime data (never committed to git)
 
-- `smartattend.db`: database SQLite (nhân viên, embedding, log điểm danh, sự kiện người lạ). App tự tạo ở lần chạy đầu.
-- `unknown/`: ảnh chụp người lạ cho tính năng cảnh báo (innovation của TV4).
+- `smartattend.db`: SQLite database (employees, embeddings, attendance log, unknown-visitor events). Created by the app on first run.
+- `unknown/`: snapshots of unknown visitors for the alert feature (Member 4 innovation).
 
-Xoá thư mục này để reset app về trạng thái trống, ví dụ trước khi quay video demo.
+Delete this folder to reset the app to an empty state, e.g. before recording the demo video.

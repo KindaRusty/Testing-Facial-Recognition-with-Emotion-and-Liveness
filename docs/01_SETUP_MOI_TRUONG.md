@@ -39,38 +39,38 @@ Nhóm dùng **hai môi trường** với mục đích khác nhau:
 Project-Facial-Recognition-with-Emotion-and-Liveness/
 ├── README.md
 ├── LICENSE
-├── .gitignore                  # chặn data/, weights/, app_data/, kaggle.json, *.pth
-├── pyproject.toml              # để "pip install -e ." -> import smartattend ở mọi nơi
-├── requirements.txt            # môi trường LOCAL (pin phiên bản)
-├── requirements-train.txt      # môi trường CLOUD
-├── environment.yml             # tạo conda env Python 3.11
+├── .gitignore                  # ignores data/, weights/, app_data/, kaggle.json, *.pth
+├── pyproject.toml              # enables "pip install -e ." -> import smartattend anywhere
+├── requirements.txt            # LOCAL environment (pinned versions)
+├── requirements-train.txt      # CLOUD training environment
+├── environment.yml             # creates the Python 3.11 conda env
 ├── configs/
-│   └── config.yaml             # MỌI đường dẫn, ngưỡng, siêu tham số runtime
-├── docs/                       # tài liệu plan (bạn đang đọc)
-│   └── members/                # việc chi tiết của từng người
-├── data/                       # (git bỏ qua) dataset
+│   └── config.yaml             # ALL paths, thresholds, runtime hyperparameters
+├── docs/                       # project plan (this document)
+│   └── members/                # per-member task plans
+├── data/                       # (git-ignored) datasets
 │   ├── raw/{face_kaggle, spoof_public, spoof_selfcollected, emotion_fer2013}/
 │   └── processed/
-├── weights/                    # (git bỏ qua) file .pth; chỉ README.md nằm trong git
+├── weights/                    # (git-ignored) .pth files; only README.md is tracked
 │   └── {recognition, liveness, emotion}/
-├── app_data/                   # (git bỏ qua) database SQLite, ảnh người lạ
-├── notebooks/                  # notebook train trên Colab/Kaggle, đặt tên theo quy ước
+├── app_data/                   # (git-ignored) SQLite database, unknown-face snapshots
+├── notebooks/                  # Colab/Kaggle training notebooks, named by convention
 ├── results/
-│   ├── figures/                # ROC, confusion matrix... dùng trực tiếp trong report
-│   └── tables/                 # CSV kết quả, experiments.csv
+│   ├── figures/                # ROC curves, confusion matrices... used directly in the report
+│   └── tables/                 # result CSVs, experiments.csv
 ├── scripts/
-│   ├── setup_folders.py        # tạo các thư mục mà git không theo dõi
-│   ├── check_env.py            # kiểm tra môi trường
-│   ├── check_webcam.py         # kiểm tra webcam + MediaPipe
-│   └── download_data.sh        # tải dataset qua Kaggle CLI
+│   ├── setup_folders.py        # creates the folders git does not track
+│   ├── check_env.py            # environment check
+│   ├── check_webcam.py         # webcam + MediaPipe check
+│   └── download_data.sh        # dataset download via the Kaggle CLI
 ├── src/smartattend/
-│   ├── common/                 # interfaces.py, metrics.py, config.py, dummy.py (DÙNG CHUNG)
+│   ├── common/                 # interfaces.py, metrics.py, config.py, dummy.py (SHARED)
 │   ├── recognition/            # TV1
 │   ├── liveness/               # TV2
 │   ├── emotion/                # TV3
-│   └── app/                    # TV4 (+ assets/emotions/ chứa icon cảm xúc)
+│   └── app/                    # TV4 (+ assets/emotions/ for emotion icons)
 └── tests/
-    └── test_interfaces.py      # kiểm tra mọi model tuân thủ interface
+    └── test_interfaces.py      # checks every model follows its interface
 ```
 
 ---
@@ -133,7 +133,7 @@ Cài VS Code tại https://code.visualstudio.com/, sau đó cài các extension:
 
 ### 4.1 Clone
 ```bash
-# Chọn thư mục làm việc, ví dụ Documents/
+# Pick a working folder first, e.g. Documents/
 git clone https://github.com/<owner>/Project-Facial-Recognition-with-Emotion-and-Liveness.git
 cd Project-Facial-Recognition-with-Emotion-and-Liveness
 git checkout dev
@@ -145,7 +145,7 @@ git checkout dev
 ```bash
 conda env create -f environment.yml
 conda activate smartattend
-python --version          # phải là Python 3.11.x
+python --version          # must print Python 3.11.x
 ```
 
 **Cách B: venv**
@@ -210,13 +210,13 @@ pip install -e .
 ## 7. Tạo thư mục và kiểm tra
 
 ```bash
-python scripts/setup_folders.py     # tạo data/raw/..., weights/..., app_data/...
-python scripts/check_env.py         # kiểm tra Python, thư viện, GPU, thư mục
-pytest                              # chạy test interface (phải ra "5 passed")
-python scripts/check_webcam.py      # mở webcam, hiện khung mặt + FPS, nhấn Q để thoát
+python scripts/setup_folders.py     # creates data/raw/..., weights/..., app_data/...
+python scripts/check_env.py         # checks Python, packages, GPU, folders
+pytest                              # interface tests (expect "5 passed")
+python scripts/check_webcam.py      # opens the webcam, shows face boxes + FPS, press Q to quit
 ```
 
-**Kết quả mong đợi của `check_env.py`:** mọi dòng `[ OK ]`. Các dòng `[WARN] data/raw/... đang trống` là bình thường cho tới khi tải dataset (mục 8). Một dòng `[WARN] Không có GPU` cũng chấp nhận được vì train trên cloud.
+**Kết quả mong đợi của `check_env.py`:** mọi dòng `[ OK ]`. Các dòng `[WARN] data/raw/... is empty` là bình thường cho tới khi tải dataset (mục 8). Một dòng `[WARN] No GPU` cũng chấp nhận được vì train trên cloud. Dòng cuối phải là `ALL GOOD`.
 
 📸 **Chụp màn hình kết quả `check_env.py` và `check_webcam.py` (có khung xanh quanh mặt), gửi vào nhóm chat.**
 
@@ -242,10 +242,10 @@ python scripts/check_webcam.py      # mở webcam, hiện khung mặt + FPS, nh�
 Mở `scripts/download_data.sh`, điền slug của 3 dataset vào đầu file (TV1 điền dataset face lấy từ Canvas, TV2 điền dataset spoof, TV3 kiểm tra slug FER-2013). Nếu dataset yêu cầu đồng ý điều khoản, vào trang dataset trên Kaggle bấm **"I Understand and Accept"** trước.
 
 ```bash
-# macOS / Linux / Git Bash trên Windows
-bash scripts/download_data.sh face       # TV1 tải
-bash scripts/download_data.sh emotion    # TV3 tải
-bash scripts/download_data.sh spoof      # TV2 tải
+# macOS / Linux / Git Bash on Windows
+bash scripts/download_data.sh face       # downloaded by TV1
+bash scripts/download_data.sh emotion    # downloaded by TV3
+bash scripts/download_data.sh spoof      # downloaded by TV2
 ```
 
 **Ai tải gì và tải lên đâu:**
@@ -268,17 +268,17 @@ TV4 tạo cấu trúc sau và chia sẻ quyền Editor cho cả nhóm:
 ```
 SmartAttend/                       (Google Drive)
 ├── data/
-│   ├── face_kaggle.zip            # bản zip để copy nhanh sang Colab
+│   ├── face_kaggle.zip            # zipped copy for fast transfer to Colab
 │   ├── emotion_fer2013.zip
 │   ├── spoof_public_subset.zip
-│   └── spoof_selfcollected/       # video gốc tự quay (CHỈ chia sẻ trong nhóm)
+│   └── spoof_selfcollected/       # original self-recorded videos (team-only)
 ├── weights/
 │   ├── recognition/
 │   ├── liveness/
 │   └── emotion/
-├── checkpoints/                   # checkpoint trong lúc train (tự xoá sau khi có bản _best)
-├── report/                        # bản nháp report (Google Docs) + hình
-└── video/                         # các lần tập dượt + bản quay chính thức
+├── checkpoints/                   # in-training checkpoints (delete once a _best file exists)
+├── report/                        # report drafts (Google Docs) + figures
+└── video/                         # rehearsal takes + final recording
 ```
 
 > **Vì sao dùng file .zip trên Drive:** Colab đọc hàng trăm nghìn ảnh nhỏ trực tiếp từ Drive **cực kỳ chậm**. Copy 1 file zip rồi giải nén vào ổ local của Colab nhanh hơn hàng chục lần.
@@ -307,7 +307,7 @@ Repo private nên cần token:
 
 **Google Colab:**
 ```python
-# === Ô 1: Setup (Colab) ===
+# === Cell 1: Setup (Colab) ===
 from google.colab import drive, userdata
 drive.mount('/content/drive')
 
@@ -316,28 +316,28 @@ token = userdata.get('GH_TOKEN')
 %cd /content/repo
 !pip install -q -r requirements-train.txt && pip install -q -e .
 
-# Copy zip từ Drive sang ổ local rồi giải nén (nhanh hơn đọc trực tiếp từ Drive rất nhiều)
+# Copy the zip from Drive to local disk and unzip (much faster than reading files from Drive)
 !mkdir -p data/raw && cp /content/drive/MyDrive/SmartAttend/data/face_kaggle.zip /content/
 !unzip -q /content/face_kaggle.zip -d data/raw/face_kaggle
 
 import torch; print(torch.__version__, torch.cuda.get_device_name(0))
-CKPT_DIR = '/content/drive/MyDrive/SmartAttend/checkpoints'   # lưu checkpoint thẳng lên Drive
+CKPT_DIR = '/content/drive/MyDrive/SmartAttend/checkpoints'   # save checkpoints straight to Drive
 ```
 
 **Kaggle Notebook** (Settings: Accelerator = GPU, Internet = On):
 ```python
-# === Ô 1: Setup (Kaggle) ===
+# === Cell 1: Setup (Kaggle) ===
 from kaggle_secrets import UserSecretsClient
 token = UserSecretsClient().get_secret('GH_TOKEN')
 !git clone -b dev https://{token}@github.com/<owner>/Project-Facial-Recognition-with-Emotion-and-Liveness.git /kaggle/working/repo
 %cd /kaggle/working/repo
 !pip install -q -r requirements-train.txt && pip install -q -e .
 
-# Dataset đã "Add Input" nằm ở /kaggle/input/<tên>/ -> tạo symlink, không cần copy
-!mkdir -p data/raw && ln -s /kaggle/input/<ten-dataset> data/raw/face_kaggle
+# Datasets added via "Add Input" live in /kaggle/input/<name>/ -> symlink instead of copying
+!mkdir -p data/raw && ln -s /kaggle/input/<dataset-name> data/raw/face_kaggle
 
 import torch; print(torch.__version__, torch.cuda.device_count(), 'GPU')
-CKPT_DIR = '/kaggle/working/checkpoints'   # tải về sau khi job xong, rồi upload lên Drive
+CKPT_DIR = '/kaggle/working/checkpoints'   # download after the run finishes, then upload to Drive
 ```
 
 ### 10.4 Quy tắc khi train trên cloud

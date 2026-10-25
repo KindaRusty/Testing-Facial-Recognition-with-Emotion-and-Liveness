@@ -1,14 +1,15 @@
-# Môi trường LOCAL (laptop): chạy app realtime + train thử + đánh giá.
-# Python 3.11 (khuyến nghị). PyTorch cài RIÊNG trước theo hướng dẫn docs/01_SETUP_MOI_TRUONG.md.
+# LOCAL environment (laptops): run the real-time app, quick training runs, evaluation.
+# Python 3.11 (recommended). Install PyTorch FIRST and separately - see docs/01_SETUP_MOI_TRUONG.md.
 #
-# Lưu ý tương thích:
-# - mediapipe 0.10.14 kéo theo opencv-contrib-python -> KHÔNG cài thêm opencv-python (hai gói đè lên nhau).
-# - giữ numpy < 2 để mediapipe/opencv chạy ổn định.
+# Compatibility notes:
+# - mediapipe 0.10.14 pulls in opencv-contrib-python -> do NOT also install opencv-python
+#   (both packages provide the cv2 module and overwrite each other).
+# - keep numpy < 2 so mediapipe/opencv stay stable.
 
 numpy==1.26.4
 opencv-contrib-python==4.10.0.84
 mediapipe==0.10.14
-# mediapipe kéo theo jax không giới hạn phiên bản; jax mới có thể đòi numpy 2 -> pin lại
+# mediapipe depends on an unpinned jax; newer jax releases may require numpy 2 -> pin it
 jax==0.4.30
 jaxlib==0.4.30
 protobuf==4.25.5

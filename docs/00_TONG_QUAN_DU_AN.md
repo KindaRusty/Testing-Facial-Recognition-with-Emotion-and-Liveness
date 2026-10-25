@@ -27,15 +27,15 @@
 
 ```mermaid
 flowchart TD
-    A[Webcam frame BGR] --> B[Face Detection + Alignment<br/>MediaPipe → mặt RGB 112×112<br/><b>TV4</b>]
+    A[Webcam frame BGR] --> B[Face Detection + Alignment<br/>MediaPipe → RGB face 112×112<br/><b>TV4</b>]
     B --> C{Anti-Spoofing<br/><b>TV2</b>}
-    C -- SPOOF --> X[Cảnh báo đỏ<br/>không điểm danh]
+    C -- SPOOF --> X[Red alert<br/>no attendance logged]
     C -- REAL --> D[Face Embedding 512-D<br/><b>TV1</b>]
-    D --> E{So khớp Cosine<br/>với Database}
-    E -- khớp --> F[Hiện tên + ghi điểm danh]
-    E -- không khớp --> G[Mời đăng ký người mới]
-    B --> H[Emotion 7 lớp<br/><b>TV3</b>]
-    H --> I[Icon + nhãn cảm xúc]
+    D --> E{Cosine matching<br/>against database}
+    E -- match --> F[Show name + log attendance]
+    E -- no match --> G[Prompt new registration]
+    B --> H[Emotion, 7 classes<br/><b>TV3</b>]
+    H --> I[Emotion icon + label]
     F & G & I & X --> J[PyQt5 GUI + SQLite<br/><b>TV4</b>]
 ```
 

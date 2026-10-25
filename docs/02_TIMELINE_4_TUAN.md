@@ -42,40 +42,40 @@ gantt
     dateFormat  YYYY-MM-DD
     axisFormat  %d/%m
 
-    section Cả nhóm
-    Setup môi trường           :crit, s1, 2026-10-26, 2d
-    Quay dữ liệu spoof         :crit, m1, 2026-10-31, 1d
-    Mốc 1 - mỗi module có model:milestone, g1, 2026-11-08, 0d
-    Mốc 2 - chạy đầu-cuối      :milestone, g2, 2026-11-15, 0d
-    Chốt code                  :milestone, cf, 2026-11-18, 0d
-    Tập dượt video             :v0, 2026-11-19, 2d
-    Quay video chính thức      :crit, v1, 2026-11-21, 1d
-    Viết + ghép report         :r1, 2026-11-23, 5d
-    Nộp bài                    :milestone, sub, 2026-11-28, 0d
+    section Whole team
+    Environment setup          :crit, s1, 2026-10-26, 2d
+    Record spoof data          :crit, m1, 2026-10-31, 1d
+    Milestone 1 - model per module :milestone, g1, 2026-11-08, 0d
+    Milestone 2 - end-to-end   :milestone, g2, 2026-11-15, 0d
+    Code freeze                :milestone, cf, 2026-11-18, 0d
+    Video rehearsal            :v0, 2026-11-19, 2d
+    Final video recording      :crit, v1, 2026-11-21, 1d
+    Write + merge report       :r1, 2026-11-23, 5d
+    Submission                 :milestone, sub, 2026-11-28, 0d
 
     section TV1 Recognition
     Dataloader + Softmax       :t1a, 2026-10-26, 5d
     Triplet batch-hard         :crit, t1b, 2026-10-30, 9d
-    ArcFace + bảng 6 kết quả   :t1c, 2026-11-07, 7d
-    Innovation khẩu trang      :t1d, 2026-11-09, 10d
+    ArcFace + 6-result table   :t1c, 2026-11-07, 7d
+    Innovation masked faces    :t1d, 2026-11-09, 10d
 
     section TV2 Anti-spoofing
-    Tải dataset + kịch bản quay:t2a, 2026-10-26, 5d
-    Tách frame + train v1      :t2b, 2026-11-01, 7d
-    Test webcam + so sánh model:crit, t2c, 2026-11-08, 7d
-    Innovation chớp mắt        :t2d, 2026-11-12, 7d
+    Dataset + recording plan   :t2a, 2026-10-26, 5d
+    Frame extraction + train v1:t2b, 2026-11-01, 7d
+    Webcam test + model compare:crit, t2c, 2026-11-08, 7d
+    Innovation blink challenge :t2d, 2026-11-12, 7d
 
     section TV3 Emotion
     FER-2013 + CNN baseline    :t3a, 2026-10-26, 6d
     Fine-tune ResNet-18        :t3b, 2026-11-01, 8d
-    Đánh giá + style biểu đồ   :t3c, 2026-11-08, 6d
-    Innovation xu hướng cảm xúc:t3d, 2026-11-11, 8d
+    Evaluation + plot style    :t3c, 2026-11-08, 6d
+    Innovation emotion trends  :t3d, 2026-11-11, 8d
 
     section TV4 GUI
     Detector + GUI khung + dummy:crit, t4a, 2026-10-26, 7d
-    Đăng ký + so khớp + SQLite :t4b, 2026-11-02, 7d
-    Tích hợp model thật + FPS  :crit, t4c, 2026-11-09, 7d
-    Innovation người lạ + báo cáo:t4d, 2026-11-12, 7d
+    Registration + matching + SQLite :t4b, 2026-11-02, 7d
+    Real models + FPS tuning   :crit, t4c, 2026-11-09, 7d
+    Innovation alerts + reports:t4d, 2026-11-12, 7d
 ```
 
 ---

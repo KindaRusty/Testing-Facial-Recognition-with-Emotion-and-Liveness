@@ -22,12 +22,12 @@
 **File cần tạo:**
 ```
 src/smartattend/recognition/
-├── dataset.py        # ImageFolder cho classification_data, PKSampler cho triplet, dataset cho cặp verification
+├── dataset.py        # ImageFolder for classification_data, PKSampler for triplet, verification-pair dataset
 ├── models.py         # backbone (timm resnet18) + embedding head (512-D)
 ├── losses.py         # BatchHardTripletLoss, ArcFaceHead
 ├── train.py          # --loss softmax|triplet|arcface
-├── evaluate.py       # ROC/AUC/EER trên verification_pairs_val.txt, cả cosine và euclidean
-├── masks.py          # (innovation) tạo khẩu trang tổng hợp
+├── evaluate.py       # ROC/AUC/EER on verification_pairs_val.txt, cosine and euclidean
+├── masks.py          # (innovation) synthetic face-mask generation
 └── inference.py      # TorchFaceEmbedder(FaceEmbedder)
 notebooks/tv1_recognition_*.ipynb
 ```
@@ -97,10 +97,10 @@ import timm, torch.nn as nn
 class EmbeddingNet(nn.Module):
     def __init__(self, emb_dim=512):
         super().__init__()
-        self.backbone = timm.create_model("resnet18", pretrained=True, num_classes=0)  # ImageNet -> FINE-TUNE toàn bộ
+        self.backbone = timm.create_model("resnet18", pretrained=True, num_classes=0)  # ImageNet init -> fine-tune ALL layers
         self.head = nn.Sequential(nn.Linear(512, emb_dim), nn.BatchNorm1d(emb_dim))
     def forward(self, x):
-        return self.head(self.backbone(x))      # chưa chuẩn hoá; chuẩn hoá L2 ở loss/inference
+        return self.head(self.backbone(x))      # not normalised here; L2-normalise in the loss / at inference
 ```
 
 - **Ảnh nhỏ (ví dụ 64×64):** stem của ResNet (conv stride 2 + maxpool) giảm kích thước quá nhanh. Có hai cách: phóng ảnh lên 112, hoặc bỏ maxpool (`backbone.maxpool = nn.Identity()`). So sánh nhanh 1 epoch rồi chọn.
@@ -137,12 +137,12 @@ class EmbeddingNet(nn.Module):
 ### 3.5 Đánh giá
 
 ```
-Đầu vào: verification_pairs_val.txt  (ảnh1, ảnh2, nhãn)
-1. Lấy danh sách ảnh DUY NHẤT → embed mỗi ảnh 1 lần (cache) → nhanh hơn nhiều so với embed theo cặp
-2. score = similarity_score(e1, e2, metric)   # cao = giống
+Input: verification_pairs_val.txt  (image1, image2, label)
+1. Collect the UNIQUE images → embed each once (cache) → far faster than embedding per pair
+2. score = similarity_score(e1, e2, metric)   # higher = more similar
 3. sklearn.metrics.roc_curve / roc_auc_score
-4. EER = điểm có FPR = 1 − TPR;  TPR @ FPR = 1%
-5. Xuất: results/tables/recognition_auc.csv  +  results/figures/roc_recognition.png
+4. EER = point where FPR = 1 − TPR;  TPR @ FPR = 1%
+5. Output: results/tables/recognition_auc.csv  +  results/figures/roc_recognition.png
 ```
 
 **Bảng kết quả cần có trong report:**

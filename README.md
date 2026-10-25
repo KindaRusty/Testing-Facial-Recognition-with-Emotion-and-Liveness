@@ -1,30 +1,32 @@
 # SmartAttend: Facial Recognition with Emotion & Liveness
 
-**COS30082 Applied Machine Learning**: hệ thống điểm danh doanh nghiệp bằng khuôn mặt, chạy realtime qua webcam, gồm:
+**COS30082 Applied Machine Learning** - a real-time, webcam-based enterprise attendance system with:
 
-- **Face verification** bằng CNN embedding (Softmax, Triplet, ArcFace), đánh giá bằng ROC/AUC
-- **Anti-spoofing** (liveness): chặn ảnh in và ảnh trên màn hình
-- **Emotion detection**: 7 cảm xúc, hiển thị bằng icon kèm nhãn
-- **GUI PyQt5**: nhận diện, đăng ký nhân viên mới, ghi điểm danh
+- **Face verification** using CNN embeddings (Softmax, Triplet, ArcFace), evaluated with ROC/AUC
+- **Anti-spoofing** (liveness detection) that rejects printed photos and screen replays
+- **Emotion detection** (7 classes) shown as icons with labels
+- **PyQt5 GUI** for recognition, new-employee registration and attendance logging
 
-Mọi model đều do nhóm tự train hoặc fine-tune. Không dùng model pre-trained nguyên vẹn.
+All models are trained or fine-tuned by the team; no pre-trained model is used without further training.
 
-## Bắt đầu từ đâu?
+## Documentation
 
-| Bước | Tài liệu |
+Team planning documents (in Vietnamese) live in [`docs/`](docs/):
+
+| Topic | File |
 |---|---|
-| 1. Hiểu dự án | [`docs/00_TONG_QUAN_DU_AN.md`](docs/00_TONG_QUAN_DU_AN.md) |
-| 2. Setup môi trường (**hạn T3 27/10**) | [`docs/01_SETUP_MOI_TRUONG.md`](docs/01_SETUP_MOI_TRUONG.md) |
-| 3. Xem lịch 4 tuần | [`docs/02_TIMELINE_4_TUAN.md`](docs/02_TIMELINE_4_TUAN.md) |
-| 4. Quy ước Git và interface | [`docs/03_QUY_UOC_VA_INTERFACE.md`](docs/03_QUY_UOC_VA_INTERFACE.md) |
-| 5. Việc của bạn | [`docs/members/`](docs/members/) (TV1–TV4) |
-| 6. Report, video, nộp bài, phỏng vấn | [`docs/04_REPORT_VIDEO_NOP_BAI.md`](docs/04_REPORT_VIDEO_NOP_BAI.md) |
+| Project overview | [`docs/00_TONG_QUAN_DU_AN.md`](docs/00_TONG_QUAN_DU_AN.md) |
+| Environment setup | [`docs/01_SETUP_MOI_TRUONG.md`](docs/01_SETUP_MOI_TRUONG.md) |
+| 4-week timeline | [`docs/02_TIMELINE_4_TUAN.md`](docs/02_TIMELINE_4_TUAN.md) |
+| Git workflow and module interfaces | [`docs/03_QUY_UOC_VA_INTERFACE.md`](docs/03_QUY_UOC_VA_INTERFACE.md) |
+| Report, demo video, submission | [`docs/04_REPORT_VIDEO_NOP_BAI.md`](docs/04_REPORT_VIDEO_NOP_BAI.md) |
+| Per-member task plans | [`docs/members/`](docs/members/) |
 
-## Cài đặt nhanh
+## Quick start
 
 ```bash
 conda env create -f environment.yml && conda activate smartattend
-# Cài PyTorch theo loại máy TRƯỚC (xem docs/01_SETUP_MOI_TRUONG.md, Bước 5), ví dụ máy không có GPU:
+# Install PyTorch for your machine FIRST (see docs/01_SETUP_MOI_TRUONG.md, step 5), e.g. CPU-only:
 pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt && pip install -e .
 
@@ -34,28 +36,28 @@ pytest
 python scripts/check_webcam.py
 ```
 
-## Cấu trúc
+## Project structure
 
 ```
-configs/config.yaml     cấu hình chung (đường dẫn, ngưỡng, siêu tham số runtime)
+configs/config.yaml        shared configuration (paths, thresholds, runtime hyperparameters)
 src/smartattend/
-  common/               interface giữa các module, metric, config, model giả
-  recognition/          TV1: face verification
-  liveness/             TV2: anti-spoofing
-  emotion/              TV3: emotion detection
-  app/                  TV4: detector, GUI, database
-scripts/                kiểm tra môi trường, webcam, tải dataset
-data/ weights/ app_data/   không commit (xem README trong từng thư mục)
-results/                hình và bảng dùng cho report
-docs/                   kế hoạch dự án
+  common/                  module interfaces, similarity metrics, config loader, dummy models
+  recognition/             Member 1: face verification
+  liveness/                Member 2: anti-spoofing
+  emotion/                 Member 3: emotion detection
+  app/                     Member 4: face detection, GUI, database
+scripts/                   environment/webcam checks, dataset download
+data/ weights/ app_data/   not committed (see the README in each folder)
+results/                   figures and tables used in the report
+docs/                      project plan
 ```
 
-## Chạy ứng dụng
+## Running the app
 
 ```bash
-python -m smartattend.app.main     # (TV4 sẽ hoàn thiện ở tuần 1-2)
+python -m smartattend.app.main     # implemented by Member 4 in weeks 1-2
 ```
 
-## Ghi nguồn
+## Attribution
 
-- Icon cảm xúc: [Twemoji](https://github.com/twitter/twemoji), giấy phép CC-BY 4.0 (thêm khi TV3 đưa icon vào repo)
+- Emotion icons: [Twemoji](https://github.com/twitter/twemoji), licensed under CC-BY 4.0 (added once Member 3 commits the icons)

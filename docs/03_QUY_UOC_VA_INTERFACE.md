@@ -9,8 +9,8 @@
 ### 1.1 Nhánh
 
 ```
-main     ← chỉ chứa bản ổn định; merge từ dev vào mốc 2 (15/11) và ngày chốt code (18/11)
- └── dev ← nhánh tích hợp; mọi người tạo PR vào đây
+main     ← stable only; merged from dev at milestone 2 (15/11) and code freeze (18/11)
+ └── dev ← integration branch; everyone opens PRs into it
       ├── feature/tv1-triplet
       ├── feature/tv2-liveness-model
       ├── feature/tv3-emotion-resnet
@@ -20,13 +20,13 @@ main     ← chỉ chứa bản ổn định; merge từ dev vào mốc 2 (15/11
 ### 1.2 Quy trình hằng ngày
 
 ```bash
-git checkout dev && git pull                     # 1. lấy code mới nhất
-git checkout -b feature/tv1-arcface              # 2. tạo nhánh cho việc mới
+git checkout dev && git pull                     # 1. get the latest code
+git checkout -b feature/tv1-arcface              # 2. branch off for the new task
 # ... code ...
-pytest                                           # 3. chạy test trước khi commit
-git add src/smartattend/recognition/arcface.py   # 4. add ĐÚNG file (không dùng "git add ." bừa bãi)
+pytest                                           # 3. run tests before committing
+git add src/smartattend/recognition/arcface.py   # 4. stage specific files (avoid a blind "git add .")
 git commit -m "recognition: add ArcFace head"
-git push -u origin feature/tv1-arcface           # 5. đẩy lên rồi tạo Pull Request vào dev trên GitHub
+git push -u origin feature/tv1-arcface           # 5. push, then open a Pull Request into dev on GitHub
 ```
 
 ### 1.3 Quy tắc
@@ -74,14 +74,14 @@ docs: update timeline after milestone 1
 ### 2.1 Quy ước ảnh
 
 ```
-Webcam ──(BGR uint8, kích thước bất kỳ)──► FaceDetector (TV4)
+Webcam ──(BGR uint8, any size)──► FaceDetector (TV4)
                                               │
-                         ảnh mặt RGB uint8 (112, 112, 3), đã căn chỉnh
+                         aligned RGB uint8 face (112, 112, 3)
                                               │
           ┌───────────────────────┬───────────┴───────────┐
           ▼                       ▼                       ▼
    FaceEmbedder (TV1)    LivenessChecker (TV2)   EmotionClassifier (TV3)
-   tự resize nếu cần     tự resize nếu cần       tự chuyển grayscale 48×48
+   resizes internally    resizes internally      converts to 48×48 grayscale
 ```
 
 - **Chỉ detector nhận frame BGR** (định dạng mặc định của OpenCV). Mọi thứ giữa các module là **RGB**.
@@ -112,14 +112,14 @@ class TorchFaceEmbedder(FaceEmbedder):
     def __init__(self, cfg: dict | None = None, device: str | None = None):
         cfg = (cfg or load_config())["recognition"]
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.model = build_model(cfg)                     # hàm của TV1
+        self.model = build_model(cfg)                     # defined by TV1
         state = torch.load(resolve(cfg["weights"]), map_location=self.device)
         self.model.load_state_dict(state)
         self.model.eval().to(self.device)
 
     @torch.no_grad()
     def embed(self, face: np.ndarray) -> np.ndarray:
-        x = preprocess(face).to(self.device)              # resize + normalize ĐÚNG như lúc train
+        x = preprocess(face).to(self.device)              # resize + normalize EXACTLY as in training
         emb = self.model(x).cpu().numpy()[0]
         return l2_normalize(emb).astype(np.float32)
 ```
@@ -144,8 +144,14 @@ Dùng `smartattend.common.metrics.similarity_score(a, b, metric)` ở **cả** s
 
 ## 4. Quy ước code
 
+> 🌐 **Ngôn ngữ: toàn bộ code dùng tiếng Anh.** Bao gồm tên biến/hàm/lớp, comment, docstring, thông báo log và lỗi, **chữ hiển thị trên giao diện**, commit message, tên nhánh, README trong source code. Chỉ các file plan nội bộ trong `docs/` được viết tiếng Việt.
+> Lý do: source code và video demo được nộp cho giảng viên, và report viết bằng tiếng Anh, nên giao diện xuất hiện trong ảnh chụp và video cũng phải là tiếng Anh.
+
 | Quy ước | Ví dụ |
 |---|---|
+| Comment ngắn, giải thích **vì sao** chứ không lặp lại code làm gì | `# Average over frames so the label does not flicker` thay vì `# compute mean` |
+| Docstring cho mọi module, lớp public, hàm public | `"""Return an L2-normalised float32 vector of shape (512,)."""` |
+| Chữ trên giao diện bằng tiếng Anh | `"Unknown person"`, `"Register"`, `"Checked in at 08:31"` |
 | Tên file, hàm, biến: `snake_case` | `train_triplet.py`, `compute_auc()` |
 | Tên lớp: `PascalCase` | `TorchFaceEmbedder` |
 | Hằng số: `UPPER_CASE` | `FACE_SIZE` |
@@ -160,11 +166,11 @@ Dùng `smartattend.common.metrics.similarity_score(a, b, metric)` ở **cả** s
 src/smartattend/<module>/
 ├── __init__.py
 ├── dataset.py      # Dataset / DataLoader / augmentation
-├── models.py       # kiến trúc mạng (backbone + head)
-├── losses.py       # (nếu có) hàm loss tự viết
-├── train.py        # vòng lặp train, lưu checkpoint, ghi experiments.csv
-├── evaluate.py     # tính chỉ số, xuất bảng vào results/tables, hình vào results/figures
-└── inference.py    # lớp cài đặt interface, dùng trong app
+├── models.py       # network architecture (backbone + head)
+├── losses.py       # custom loss functions (if any)
+├── train.py        # training loop, checkpointing, appends to experiments.csv
+├── evaluate.py     # metrics; writes tables to results/tables and figures to results/figures
+└── inference.py    # interface implementation used by the app
 ```
 
 ---
@@ -203,7 +209,7 @@ TV4 hầu như không cần GPU, nên quota của TV4 nhường cho **TV1**, mod
 ```csv
 date,member,module,run_name,backbone,loss,lr,batch_size,epochs,optimizer,augmentation,metric_name,metric_value,weights_file,notes
 2026-10-29,TV1,recognition,softmax_v1,resnet18,ce,0.1,256,20,sgd,flip+crop,auc_cosine,0.912,softmax_v1_auc0.912.pth,baseline
-2026-11-02,TV1,recognition,triplet_v1,resnet18,triplet_m0.3,0.001,128,30,adam,flip+crop,auc_cosine,0.701,-,collapse sau epoch 5 -> giảm lr
+2026-11-02,TV1,recognition,triplet_v1,resnet18,triplet_m0.3,0.001,128,30,adam,flip+crop,auc_cosine,0.701,-,collapsed after epoch 5 -> lower lr
 ```
 
 ---
