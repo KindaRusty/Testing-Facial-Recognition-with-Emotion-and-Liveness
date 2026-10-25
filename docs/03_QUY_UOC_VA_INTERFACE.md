@@ -12,9 +12,10 @@
 main     ← stable only; merged from dev at milestone 2 (15/11) and code freeze (18/11)
  └── dev ← integration branch; everyone opens PRs into it
       ├── feature/tv1-triplet
+      ├── feature/tv1-face-db
       ├── feature/tv2-liveness-model
       ├── feature/tv3-emotion-resnet
-      └── feature/tv4-registration-flow
+      └── feature/tv4-pipeline
 ```
 
 ### 1.2 Quy trình hằng ngày
@@ -46,9 +47,10 @@ Dạng `<module>: <việc đã làm>`, tiếng Anh, ngắn gọn:
 
 ```
 recognition: add batch-hard triplet loss
+detection: add MediaPipe detector with eye alignment
 liveness: extract frames from self-collected videos
 emotion: add class weights for imbalanced FER-2013
-app: implement registration with 8-sample averaging
+app: wire detection -> liveness -> recognition -> emotion pipeline
 docs: update timeline after milestone 1
 ```
 
@@ -56,25 +58,26 @@ docs: update timeline after milestone 1
 
 | Thư mục / file | Chủ sở hữu | Người khác có được sửa? |
 |---|---|---|
-| `src/smartattend/recognition/` | TV1 | Không (tạo PR và nhờ TV1 duyệt) |
-| `src/smartattend/liveness/` | TV2 | Không |
-| `src/smartattend/emotion/` | TV3 | Không |
-| `src/smartattend/app/` | TV4 | Không |
+| `src/smartattend/detection/` | Hùng (TV1) | Không (tạo PR và nhờ Hùng duyệt) |
+| `src/smartattend/recognition/` | Hùng (TV1) | Không |
+| `src/smartattend/liveness/` | Hiếu (TV2) | Không |
+| `src/smartattend/emotion/` | Hưng (TV3) | Không |
+| `src/smartattend/app/` | Kiên (TV4) | Không |
 | `src/smartattend/common/` | Cả nhóm | Báo nhóm trước khi sửa |
 | `configs/config.yaml` | Cả nhóm | Chỉ sửa **phần của mình** |
-| `results/` | TV3 quản lý | Mọi người thêm file của mình |
+| `results/` | Kiên quản lý (biên tập report) | Mọi người thêm file của mình |
 | `docs/` | Cả nhóm | Có |
 
 ---
 
 ## 2. Interface giữa các module (BẮT BUỘC TUÂN THỦ)
 
-Định nghĩa trong `src/smartattend/common/interfaces.py`. App của TV4 **chỉ** gọi qua các lớp này, nên model thật và model giả thay thế cho nhau được.
+Định nghĩa trong `src/smartattend/common/interfaces.py`. Pipeline của Kiên **chỉ** gọi qua các lớp này, nên model thật và model giả thay thế cho nhau được.
 
 ### 2.1 Quy ước ảnh
 
 ```
-Webcam ──(BGR uint8, any size)──► FaceDetector (TV4)
+Webcam ──(BGR uint8, any size)──► FaceDetector (TV1)
                                               │
                          aligned RGB uint8 face (112, 112, 3)
                                               │
@@ -84,6 +87,7 @@ Webcam ──(BGR uint8, any size)──► FaceDetector (TV4)
    resizes internally    resizes internally      converts to 48×48 grayscale
 ```
 
+- **Thứ tự chạy** do pipeline của Kiên quyết định: detection → liveness → recognition → emotion (mặt SPOOF dừng sau liveness). Sơ đồ trên chỉ thể hiện **định dạng dữ liệu**: cả 3 model đều nhận cùng một ảnh mặt.
 - **Chỉ detector nhận frame BGR** (định dạng mặc định của OpenCV). Mọi thứ giữa các module là **RGB**.
 - Mỗi model **tự xử lý bên trong**: resize, chuẩn hoá (normalize), chuyển grayscale. App không cần biết model cần gì.
 
@@ -91,10 +95,12 @@ Webcam ──(BGR uint8, any size)──► FaceDetector (TV4)
 
 | Lớp | Người viết | Hàm | Đầu vào | Đầu ra |
 |---|---|---|---|---|
-| `FaceDetector` | TV4 | `detect(frame_bgr)` | frame BGR | `list[DetectedFace]` gồm `box (x,y,w,h)`, `face` RGB 112×112, `score` |
+| `FaceDetector` | TV1 | `detect(frame_bgr)` | frame BGR | `list[DetectedFace]` gồm `box (x,y,w,h)`, `face` RGB 112×112, `score` |
 | `FaceEmbedder` | TV1 | `embed(face)` | RGB 112×112 | `np.ndarray (512,) float32`, **đã chuẩn hoá L2** |
 | `LivenessChecker` | TV2 | `check(face)` | RGB 112×112 | `LivenessResult(is_real: bool, score: float ∈ [0,1])`, score là **xác suất mặt THẬT** |
 | `EmotionClassifier` | TV3 | `predict(face)` | RGB 112×112 | `EmotionResult(label: str, probs: (7,))`, nhãn theo `EMOTION_LABELS` |
+
+Ngoài 4 interface trên, Hùng cung cấp thêm **`FaceDatabase`** (`enroll`, `identify`, `find_duplicate`) trong `recognition/face_db.py`. Đặc tả nằm trong `members/TV1_FACE_DETECTION_RECOGNITION.md` mục 3.5.
 
 ### 2.3 Mẫu cài đặt một model thật
 
@@ -130,7 +136,7 @@ Khi có model thật, thêm nó vào danh sách `parametrize` trong `tests/test_
 
 ### 2.5 Tính độ tương đồng: một chỗ duy nhất
 
-Dùng `smartattend.common.metrics.similarity_score(a, b, metric)` ở **cả** script đánh giá ROC (TV1) **lẫn** app (TV4). Hàm này luôn trả về giá trị "**cao hơn = giống hơn**" (Euclidean được đổi dấu). Nhờ vậy ngưỡng chọn từ ROC dùng thẳng trong app được, không bị nhầm chiều.
+Dùng `smartattend.common.metrics.similarity_score(a, b, metric)` ở **cả** script đánh giá ROC **lẫn** `FaceDatabase` (đều của Hùng), và trong innovation gom cụm người lạ của Kiên. Hàm này luôn trả về giá trị "**cao hơn = giống hơn**" (Euclidean được đổi dấu). Nhờ vậy ngưỡng chọn từ ROC dùng thẳng trong app được, không bị nhầm chiều.
 
 ---
 
@@ -189,16 +195,16 @@ src/smartattend/<module>/
 
 ## 6. Chia quota GPU
 
-Google Sheet **"GPU booking"** (TV1 quản lý):
+Google Sheet **"GPU booking"** (Kiên quản lý, trong vai trò PM):
 
 | Tài khoản Kaggle | Chủ | Tuần 1 | Tuần 2 | Tuần 3 | Tuần 4 |
 |---|---|---|---|---|---|
-| kaggle-tv1 | TV1 | TV1 Softmax/Triplet | TV1 | TV1 ArcFace | TV1 khẩu trang |
-| kaggle-tv2 | TV2 | TV2 | TV2 | TV2 | dự phòng |
-| kaggle-tv3 | TV3 | TV3 | TV3 | dự phòng | dự phòng |
-| kaggle-tv4 | TV4 | **TV1 Triplet (phụ)** | **TV1** | dự phòng | dự phòng |
+| kaggle-hung-tv1 | Hùng | Softmax/Triplet | Triplet/ArcFace | ArcFace | Innovation A (nếu chọn) |
+| kaggle-hieu | Hiếu | Liveness | Liveness | Liveness | dự phòng |
+| kaggle-hung-tv3 | Hưng | Emotion | Emotion | dự phòng | dự phòng |
+| kaggle-kien | Kiên | **Hùng: Triplet (phụ)** | **Hùng** | dự phòng | dự phòng |
 
-TV4 hầu như không cần GPU, nên quota của TV4 nhường cho **TV1**, module tốn GPU nhất. Mỗi người tự dùng tài khoản của mình; nhờ người khác chạy hộ bằng cách chia sẻ notebook, **không chia sẻ mật khẩu**.
+Kiên hầu như không cần GPU, nên quota của Kiên nhường cho **Hùng**, module tốn GPU nhất. Mỗi người tự dùng tài khoản của mình; nhờ người khác chạy hộ bằng cách chia sẻ notebook, **không chia sẻ mật khẩu**.
 
 ---
 
@@ -220,7 +226,7 @@ Một việc chỉ được tính là xong khi:
 
 - [ ] Code nằm trong `dev` qua PR đã được duyệt
 - [ ] `pytest` pass
-- [ ] Chạy được trên máy của **người khác** (ít nhất là máy TV4)
+- [ ] Chạy được trên máy của **người khác** (ít nhất là máy của Kiên, người tích hợp)
 - [ ] Kết quả đã ghi vào `experiments.csv` và có biểu đồ/bảng trong `results/`
 - [ ] Weights đã upload lên Drive và ghi vào nhật ký
 - [ ] Có 3–5 gạch đầu dòng nháp cho report (đã làm gì, vì sao chọn vậy)

@@ -1,6 +1,6 @@
 """Placeholder models that satisfy the interfaces before real weights exist.
 
-Member 4 builds and tests the whole app against these in weeks 1-2, so
+Member 4 builds and tests the whole pipeline against these in weeks 1-2, so
 integration problems surface early instead of in the last week.
 Switch with `app.use_dummy_models` in configs/config.yaml.
 """

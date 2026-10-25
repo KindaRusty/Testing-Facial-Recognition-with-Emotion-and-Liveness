@@ -1,7 +1,9 @@
 """Contracts between the four modules (see docs/03_QUY_UOC_VA_INTERFACE.md).
 
-Every module implements one abstract class below. The app (Member 4) only
+Every module implements one abstract class below. The pipeline (Member 4) only
 talks to these classes, so real models and dummy models are interchangeable.
+Pipeline order: detection -> liveness -> recognition -> emotion; faces judged
+SPOOF stop after the liveness step.
 
 Image conventions:
 - Webcam frames are BGR uint8 (OpenCV native) and only the detector sees them.
@@ -41,7 +43,7 @@ class EmotionResult:
 
 
 class FaceDetector(ABC):
-    """Member 4."""
+    """Member 1 (face detection & recognition)."""
 
     @abstractmethod
     def detect(self, frame_bgr: np.ndarray) -> list[DetectedFace]:
@@ -49,7 +51,7 @@ class FaceDetector(ABC):
 
 
 class FaceEmbedder(ABC):
-    """Member 1."""
+    """Member 1 (face detection & recognition)."""
 
     @abstractmethod
     def embed(self, face: np.ndarray) -> np.ndarray:
@@ -57,7 +59,7 @@ class FaceEmbedder(ABC):
 
 
 class LivenessChecker(ABC):
-    """Member 2."""
+    """Member 2 (liveness detection)."""
 
     @abstractmethod
     def check(self, face: np.ndarray) -> LivenessResult:
@@ -65,7 +67,7 @@ class LivenessChecker(ABC):
 
 
 class EmotionClassifier(ABC):
-    """Member 3."""
+    """Member 3 (emotion recognition)."""
 
     @abstractmethod
     def predict(self, face: np.ndarray) -> EmotionResult:

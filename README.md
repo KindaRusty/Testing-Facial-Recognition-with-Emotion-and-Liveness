@@ -9,6 +9,17 @@
 
 All models are trained or fine-tuned by the team; no pre-trained model is used without further training.
 
+Processing pipeline: **camera → detection → liveness → recognition → emotion**. Faces judged as spoofs stop after the liveness step.
+
+## Team
+
+| Member | Role |
+|---|---|
+| Nguyen Thanh Kien | Team Leader / Project Manager: planning, pipeline integration, final report, submission |
+| Truong Nam Hung | Face Detection & Recognition: detection, embedding and matching, face database, recognition evaluation |
+| Bui Tien Hung | Emotion Recognition: dataset preparation, CNN training and fine-tuning, accuracy and confusion-matrix evaluation |
+| Nguyen Huu Hieu | Liveness Detection: liveness check, testing against printed-photo and screen-replay attacks |
+
 ## Documentation
 
 Team planning documents (in Vietnamese) live in [`docs/`](docs/):
@@ -42,10 +53,11 @@ python scripts/check_webcam.py
 configs/config.yaml        shared configuration (paths, thresholds, runtime hyperparameters)
 src/smartattend/
   common/                  module interfaces, similarity metrics, config loader, dummy models
-  recognition/             Member 1: face verification
-  liveness/                Member 2: anti-spoofing
-  emotion/                 Member 3: emotion detection
-  app/                     Member 4: face detection, GUI, database
+  detection/               Member 1 (Truong Nam Hung): face detection + alignment
+  recognition/             Member 1 (Truong Nam Hung): face embedding, face database, matching
+  liveness/                Member 2 (Nguyen Huu Hieu): liveness detection
+  emotion/                 Member 3 (Bui Tien Hung): emotion recognition
+  app/                     Member 4 (Nguyen Thanh Kien): pipeline integration, GUI, attendance log
 scripts/                   environment/webcam checks, dataset download
 data/ weights/ app_data/   not committed (see the README in each folder)
 results/                   figures and tables used in the report

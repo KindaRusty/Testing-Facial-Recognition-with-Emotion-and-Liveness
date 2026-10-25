@@ -1,9 +1,10 @@
-# TV3 — Emotion Detection
+# TV3 — Bùi Tiến Hưng: Emotion Recognition
 
+> **Theo Team Agreement:** *"Prepares the emotion dataset, trains and fine-tunes the CNN emotion, and evaluates it with accuracy and a confusion matrix."*
 > **Thư mục:** `src/smartattend/emotion/` · **Weights:** `weights/emotion/` · **Mục config:** `emotion:`
 > **Interface phải cài đặt:** `EmotionClassifier.predict(face_rgb_112) -> EmotionResult(label, probs(7,))`
-> **Vai trò phụ:** phụ trách **đánh giá chung**: `plot_style.py`, thư mục `results/`, bảng và hình cho report, mục 4.5 Limitations & Ethics
-> **Mục chấm điểm liên quan:** Emotion Detection (5đ) · Report 3.4 + 4.3 + 4.5 · Innovation (10đ)
+> **Vai trò phụ:** **điều phối kiểm thử toàn hệ thống** (việc chung *"joins testing"* trong agreement); viết mục **3.1 Datasets** và **4.5 Limitations & Ethics** của report
+> **Mục chấm điểm liên quan:** Emotion Detection (5đ) · Report 3.1 + 3.4 + 4.3 + 4.5 · Innovation (10đ)
 
 ---
 
@@ -14,10 +15,10 @@
 | Model **mini-Xception** (train từ đầu) | CN 1/11 | ✅ |
 | Model **ResNet-18** (fine-tune) | CN 8/11 | ✅ |
 | Accuracy, macro-F1, confusion matrix, so sánh 2 model | CN 15/11 | ✅ |
-| `TorchEmotionClassifier` (cài đặt interface) cho TV4 | CN 8/11 | ✅ |
+| `TorchEmotionClassifier` (cài đặt interface) cho Kiên | CN 8/11 | ✅ |
 | Bộ icon 7 cảm xúc trong `src/smartattend/app/assets/emotions/` | CN 8/11 | ✅ |
-| `src/smartattend/common/plot_style.py` dùng chung | CN 8/11 | ✅ (vai trò phụ) |
-| **Toàn bộ hình và bảng cho report** đã gom trong `results/` | T4 18/11 | ✅ (vai trò phụ) |
+| **Kịch bản kiểm thử toàn hệ thống** (test plan) + điều phối buổi kiểm thử Mốc 2 | CN 15/11 | ✅ (vai trò phụ) |
+| Nháp report mục **3.1 Datasets** (tổng hợp từ Hùng, Hiếu) + **4.5 Limitations & Ethics** | CN 22/11 | ✅ (vai trò phụ) |
 | Innovation: **phân tích xu hướng cảm xúc** | T3 17/11 | ✅ (cá nhân) |
 
 **File cần tạo:**
@@ -29,7 +30,6 @@ src/smartattend/emotion/
 ├── evaluate.py      # accuracy, macro-F1, per-class recall, confusion matrix
 ├── trends.py        # (innovation) smoothing, statistics, trend charts
 └── inference.py     # TorchEmotionClassifier(EmotionClassifier)
-src/smartattend/common/plot_style.py
 src/smartattend/app/assets/emotions/{angry,disgust,fear,happy,sad,surprise,neutral}.png
 ```
 
@@ -47,7 +47,7 @@ src/smartattend/app/assets/emotions/{angry,disgust,fear,happy,sad,surprise,neutr
 | T4 28 | `dataset.py`: tách val 10% từ train (stratified, seed 42); augmentation; **class weights** | 2 | |
 | T5 29 | `models.py`: MiniXception → **gửi job baseline** | 2 | **Job đầu tiên, chạy nền** |
 | T6 30 | `evaluate.py`: accuracy, macro-F1, confusion matrix | 1,5 | |
-| T7 31 | 🎬 **Tham gia buổi quay spoof của TV2** | 2 | |
+| T7 31 | 🎬 **Tham gia buổi quay spoof của Hiếu** | 2 | |
 | CN 1/11 | Đánh giá baseline; **gửi job ResNet-18 v1**; ghi `experiments.csv` | 1 | Họp nhóm |
 
 ### 🟩 Tuần 2 (2/11 → 8/11): ~13 giờ
@@ -55,27 +55,28 @@ src/smartattend/app/assets/emotions/{angry,disgust,fear,happy,sad,surprise,neutr
 | Ngày | Việc | Giờ |
 |---|---|---|
 | T2 2 – T3 3 | Chỉnh ResNet-18: lr phân tầng, augmentation, label smoothing → 2–3 job | 3 |
-| T4 4 | **`plot_style.py`** (font, màu, DPI, hàm `save_fig()` lưu vào `results/figures/`) → gửi nhóm | 2 |
+| T4 4 | **Viết kịch bản kiểm thử toàn hệ thống** (mục 3.5) → gửi nhóm góp ý | 2 |
 | T5 5 | `inference.py`: `TorchEmotionClassifier` (RGB 112 → grayscale → resize đúng như lúc train) + thêm vào `tests/` → PR | 2,5 |
 | T6 6 | Chuẩn bị icon: **Twemoji** (giấy phép CC-BY 4.0, ghi nguồn trong README) → PNG 72×72, đặt tên theo nhãn | 1,5 |
-| T7 7 – CN 8 | 🚩 **Mốc 1**: bảng 2 model; giao weights + icon cho TV4 | 4 |
+| T7 7 – CN 8 | 🚩 **Mốc 1**: bảng 2 model; giao weights + icon cho Kiên | 4 |
 
-### 🟨 Tuần 3 (9/11 → 15/11): ~14 giờ
+### 🟨 Tuần 3 (9/11 → 15/11): ~15 giờ
 
 | Ngày | Việc | Giờ |
 |---|---|---|
 | T2 9 | **Test trên webcam** với cả nhóm: biểu cảm nào hay sai? (Domain gap: ảnh webcam màu và độ phân giải cao, FER-2013 là 48×48 xám) | 2 |
 | T3 10 | Chốt model; recall từng lớp; phân tích lớp khó (disgust, fear) | 2 |
-| T3 10 – T5 12 | **Innovation:** `trends.py` + bảng `emotion_log` (thống nhất schema với TV4) + biểu đồ | 5 |
-| T6 13 | **Gom hình/bảng** của cả nhóm vào `results/`: kiểm tra cùng style, đủ danh sách trong `04_REPORT_VIDEO_NOP_BAI.md` mục 1.3 | 2 |
-| T7 14 – CN 15 | **Viết nháp Methodology 3.4** + dàn ý 4.5 Limitations & Ethics | 3 |
+| T3 10 – T5 12 | **Innovation:** `trends.py` + bảng `emotion_log` (thống nhất schema với Kiên) + biểu đồ | 5 |
+| T6 13 | Nháp mục **3.1 Datasets** (xin thông tin dataset của Hùng, Hiếu) | 1,5 |
+| T7 14 | **Viết nháp Methodology 3.4** + dàn ý 4.5 Limitations & Ethics | 3 |
+| CN 15 | 🚩 **Mốc 2:** điều phối **buổi kiểm thử toàn hệ thống** (cả nhóm, khoảng 1,5 giờ) theo test plan; ghi lỗi thành thẻ trên GitHub Projects | 1,5 |
 
 ### 🟥 Tuần 4 (16/11 → 22/11): ~12 giờ
 
 | Ngày | Việc | Giờ |
 |---|---|---|
-| T2 16 – T3 17 | Đánh giá innovation (mục 4); tích hợp dashboard vào GUI với TV4 → PR | 4 |
-| T4 18 | 🔒 **Chốt code** · **Hạn hoàn thành mọi hình/bảng cho report** | 2 |
+| T2 16 – T3 17 | Đánh giá innovation (mục 4); tích hợp dashboard vào GUI với Kiên → PR | 4 |
+| T4 18 | 🔒 **Chốt code** · chạy lại test plan trên bản `main`; giao hình/bảng Emotion cho Kiên | 2 |
 | T5 19 – T6 20 | Tập dượt video (luyện các biểu cảm cho cảnh demo); **giảng chéo** phần Emotion | 3 |
 | T7 21 | 🎬 Quay video | 2 |
 | CN 22 | Nháp Results 4.3 + 4.5 | 1 |
@@ -119,28 +120,26 @@ src/smartattend/app/assets/emotions/{angry,disgust,fear,happy,sad,surprise,neutr
 
 ### 3.4 Khi chạy realtime
 
-- TV4 chỉ gọi emotion **mỗi 3 frame** (`every_n_frames`).
+- Emotion chạy **cuối pipeline**, chỉ với mặt REAL, và Kiên chỉ gọi **mỗi 3 frame** (`every_n_frames`).
 - **Làm mượt xác suất** bằng trung bình động hàm mũ (EMA): `p_t = 0,7·p_{t−1} + 0,3·p_mới`. Nhãn hiển thị = `argmax(p_t)`. Không làm mượt thì icon nhảy liên tục rất khó chịu.
 - Chỉ hiển thị nhãn khi xác suất lớn nhất > 0,4; nếu không thì hiện "neutral" hoặc "?".
 
-### 3.5 `plot_style.py` (vai trò phụ)
+### 3.5 Kịch bản kiểm thử toàn hệ thống (vai trò phụ)
 
-```python
-# src/smartattend/common/plot_style.py
-import matplotlib.pyplot as plt
-from smartattend.common.config import REPO_ROOT
+Vẽ biểu đồ bằng `plot_style.py` do Kiên cung cấp (từ T4 4/11). Test plan dùng ở Mốc 2 (CN 15/11) và chạy lại sau khi chốt code (T4 18/11). Mỗi ca ghi **Đạt / Không đạt** và người phụ trách sửa:
 
-PALETTE = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b"]
-
-def apply_style():
-    plt.rcParams.update({"figure.dpi": 150, "font.size": 10, "axes.grid": True,
-                         "grid.alpha": 0.3, "axes.prop_cycle": plt.cycler(color=PALETTE)})
-
-def save_fig(fig, name: str):
-    out = REPO_ROOT / "results" / "figures" / f"{name}.png"
-    fig.savefig(out, bbox_inches="tight", dpi=300)
-    return out
-```
+| # | Ca kiểm thử | Kết quả mong đợi | Module |
+|---|---|---|---|
+| 1 | Nhân viên đã đăng ký đứng trước camera | Hiện đúng tên, REAL, ghi điểm danh 1 lần | Hùng, Kiên |
+| 2 | Cùng người đứng thêm 2 phút | **Không** ghi điểm danh trùng (cooldown) | Kiên |
+| 3 | Người chưa đăng ký | Banner "Unknown person" → đăng ký → nhận diện lại đúng | Hùng, Kiên |
+| 4 | Giơ ảnh in A4 của nhân viên | SPOOF, khung đỏ, **không** nhận diện, **không** điểm danh | Hiếu |
+| 5 | Giơ điện thoại hiện ảnh/video của nhân viên | SPOOF, như ca 4 | Hiếu |
+| 6 | Lần lượt cười, ngạc nhiên, buồn, giận | Icon cảm xúc đổi theo, không nhấp nháy | Hưng |
+| 7 | Ánh sáng yếu / ngược sáng | Vẫn phát hiện mặt; ghi lại kết quả liveness | Hùng, Hiếu |
+| 8 | 2 người cùng lúc trong khung hình | Không crash; mỗi người một khung | Kiên |
+| 9 | Chạy liên tục 10 phút | Không crash, FPS ≥ 10 | Kiên |
+| 10 | Mỗi tính năng innovation | Chạy đúng như mô tả trong file của từng người | Cả nhóm |
 
 ---
 
@@ -149,7 +148,7 @@ def save_fig(fig, name: str):
 **Lý do:** đề bài nêu rõ ứng dụng *"workplace sentiment analysis or mental health monitoring"*. Một nhãn cảm xúc tức thời ít giá trị; **xu hướng theo thời gian** mới tạo ra insight cho bộ phận nhân sự (HR), ví dụ nhận ra một nhóm làm việc căng thẳng kéo dài sau đợt deadline.
 
 **Phương pháp:**
-1. **Ghi log:** mỗi lần một nhân viên được nhận diện và là REAL → ghi `(employee_id, timestamp, emotion, confidence)` vào bảng `emotion_log`, tối đa 1 bản ghi mỗi 10 giây/người để tránh phình dữ liệu. Thống nhất schema với TV4.
+1. **Ghi log:** mỗi lần một nhân viên được nhận diện và là REAL → ghi `(employee_id, timestamp, emotion, confidence)` vào bảng `emotion_log`, tối đa 1 bản ghi mỗi 10 giây/người để tránh phình dữ liệu. Thống nhất schema với Kiên. Việc này khả thi vì emotion chạy **sau** recognition trong pipeline.
 2. **Làm mượt:** EMA như mục 3.4 trước khi ghi.
 3. **Chỉ số tinh thần (Mood Index)** theo ngày = %(happy + surprise) − %(angry + sad + fear + disgust).
 4. **Dashboard** (tab riêng trong GUI, nhúng matplotlib vào PyQt5):
@@ -170,10 +169,12 @@ def save_fig(fig, name: str):
 
 | Cần gì | Từ ai | Khi nào |
 |---|---|---|
-| Thống nhất schema bảng `emotion_log` | TV4 | T3 10/11 |
-| Biểu đồ và bảng thô của mọi người để gom vào `results/` | TV1, TV2, TV4 | T6 13/11 |
-| **Giao cho TV4:** weights + `TorchEmotionClassifier` + icon | → TV4 | CN 8/11 |
-| **Giao cho cả nhóm:** `plot_style.py` | → Cả nhóm | T4 4/11 |
+| `plot_style.py` | Kiên | T4 4/11 |
+| Thống nhất schema bảng `emotion_log` | Kiên | T3 10/11 |
+| Thông tin dataset (cho mục 3.1 Datasets) | Hùng, Hiếu | T6 13/11 |
+| Cả nhóm có mặt ở buổi kiểm thử Mốc 2 | Cả nhóm | CN 15/11 |
+| **Giao cho Kiên:** weights + `TorchEmotionClassifier` + icon | → Kiên | CN 8/11 |
+| **Giao cho cả nhóm:** test plan | → Cả nhóm | T4 4/11 |
 
 ---
 
