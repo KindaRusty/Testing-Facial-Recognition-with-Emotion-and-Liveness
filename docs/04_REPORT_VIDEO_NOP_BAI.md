@@ -8,23 +8,23 @@
 
 | Mục | Nội dung | Trang | Người viết |
 |---|---|---|---|
-| **1. Introduction** | Bối cảnh (điểm danh doanh nghiệp), vấn đề (verification là bài toán open-set, rủi ro giả mạo), mục tiêu, đóng góp | 0,5 | TV4 |
-| **2. System Framework** | Sơ đồ kiến trúc (hình từ `00_TONG_QUAN_DU_AN.md`), luồng xử lý một frame, interface giữa các module, luồng đăng ký | 1,25 | TV4 |
+| **1. Introduction** | Bối cảnh (điểm danh doanh nghiệp), vấn đề (verification là bài toán open-set, rủi ro giả mạo), mục tiêu, đóng góp | 0,5 | Kiên |
+| **2. System Framework** | Sơ đồ pipeline camera → detection → liveness → recognition → emotion, lý do của thứ tự này, interface giữa các module, luồng đăng ký | 1,25 | Kiên |
 | **3. Methodology** | | | |
-| 3.1 Datasets & Preprocessing | Dataset Kaggle, FER-2013, dataset spoof + giao thức tự quay; phát hiện và căn chỉnh mặt; augmentation | 1 | TV2 (tổng hợp từ mọi người) |
-| 3.2 Face Verification | Backbone; **Softmax**, **Triplet** (batch-hard mining), **ArcFace**: công thức loss, siêu tham số, training scheme; Cosine vs Euclidean; cách chọn ngưỡng | 2 | TV1 |
-| 3.3 Anti-Spoofing | Mô hình, loss, siêu tham số; làm mượt theo thời gian; chỉ số ISO (APCER/BPCER/ACER) | 1,25 | TV2 |
-| 3.4 Emotion Recognition | Mô hình, xử lý mất cân bằng lớp, siêu tham số | 1,25 | TV3 |
-| 3.5 UI & Integration | Kiến trúc thread, logic điểm danh (N frame REAL + cooldown), database | 0,75 | TV4 |
+| 3.1 Datasets & Preprocessing | Dataset Kaggle, FER-2013, dataset spoof + giao thức tự quay; augmentation | 1 | Hưng (tổng hợp từ Hùng, Hiếu) |
+| 3.2 Face Detection & Verification | Detection + căn chỉnh; backbone; **Softmax**, **Triplet** (batch-hard mining), **ArcFace**: công thức loss, siêu tham số, training scheme; Cosine vs Euclidean; face database; cách chọn ngưỡng | 2 | Hùng |
+| 3.3 Liveness Detection | Mô hình, loss, siêu tham số; làm mượt theo thời gian; chỉ số ISO (APCER/BPCER/ACER) | 1,25 | Hiếu |
+| 3.4 Emotion Recognition | Mô hình, xử lý mất cân bằng lớp, siêu tham số | 1,25 | Hưng |
+| 3.5 UI & Integration | Kiến trúc thread, logic điểm danh (N frame REAL + cooldown), log điểm danh | 0,75 | Kiên |
 | **4. Results & Discussion** | | | |
-| 4.1 Face Verification | **Bảng 3 loss × 2 metric** (AUC, EER, TPR@FPR=1%), đường ROC chung, **giải thích vì sao model tốt nhất thắng** | 1 | TV1 |
-| 4.2 Anti-Spoofing | Bảng so sánh 2 model, kết quả test webcam theo điều kiện (ánh sáng, loại tấn công) | 0,75 | TV2 |
-| 4.3 Emotion | Bảng 2 model, confusion matrix, phân tích lớp khó (disgust, fear) | 0,75 | TV3 |
-| 4.4 System Performance | FPS, độ trễ từng module, kết quả test tổng thể | 0,25 | TV4 |
-| 4.5 Limitations & Ethics | Domain gap, thiên lệch dataset, quyền riêng tư, giám sát cảm xúc | 0,5 | TV3 |
-| **5. Conclusion & Future Work** | | 0,25 | TV4 |
+| 4.1 Face Verification | **Bảng 3 loss × 2 metric** (AUC, EER, TPR@FPR=1%), đường ROC chung, **giải thích vì sao model tốt nhất thắng**; kết quả test webcam | 1 | Hùng |
+| 4.2 Liveness | Bảng so sánh 2 model, kết quả test ảnh in và màn hình theo điều kiện ánh sáng | 0,75 | Hiếu |
+| 4.3 Emotion | Bảng 2 model, accuracy, confusion matrix, phân tích lớp khó (disgust, fear) | 0,75 | Hưng |
+| 4.4 System Performance | FPS, độ trễ từng module, kết quả test plan toàn hệ thống | 0,25 | Kiên (+ test plan của Hưng) |
+| 4.5 Limitations & Ethics | Domain gap, thiên lệch dataset, quyền riêng tư, giám sát cảm xúc | 0,5 | Hưng |
+| **5. Conclusion & Future Work** | | 0,25 | Kiên |
 | **References** | APA 7 (hoặc chuẩn mà môn học yêu cầu) | 0,5 | Mỗi người tự thêm nguồn của mình |
-| | | **≈ 12** | |
+| | | **≈ 12** | **Kiên biên tập toàn bộ** |
 
 ### 1.2 Mẹo để đạt điểm cao phần report
 
@@ -40,18 +40,18 @@ Tiêu chí chấm nhấn mạnh **"quality of explanation, organization, and jus
 
 ### 1.3 Bộ hình và bảng tối thiểu
 
-- [ ] Hình 1: sơ đồ kiến trúc hệ thống (TV4)
-- [ ] Hình 2: đường ROC của 3 loss trên cùng một biểu đồ (TV1)
+- [ ] Hình 1: sơ đồ pipeline (Kiên)
+- [ ] Hình 2: đường ROC của 3 loss trên cùng một biểu đồ (Hùng)
 - [ ] Hình 3: loss curve train/val của các model chính (mỗi người)
-- [ ] Hình 4: confusion matrix của emotion (TV3)
-- [ ] Hình 5: ảnh chụp GUI với chú thích các thành phần (TV4)
-- [ ] Hình 6: ví dụ phát hiện spoof thành công và thất bại (TV2)
+- [ ] Hình 4: confusion matrix của emotion (Hưng)
+- [ ] Hình 5: ảnh chụp GUI với chú thích các thành phần (Kiên)
+- [ ] Hình 6: ví dụ phát hiện spoof thành công và thất bại (Hiếu)
 - [ ] Bảng 1: siêu tham số của mọi model
 - [ ] Bảng 2: kết quả Face Verification (3 × 2)
 - [ ] Bảng 3: kết quả Anti-Spoofing
 - [ ] Bảng 4: kết quả Emotion
 
-> TV3 cung cấp `plot_style.py` để mọi biểu đồ có cùng font, màu, kích thước. Report trông chuyên nghiệp hơn hẳn khi các hình đồng bộ.
+> Kiên cung cấp `plot_style.py` và gom mọi hình/bảng vào `results/` trước T4 18/11 để mọi biểu đồ có cùng font, màu, kích thước. Report trông chuyên nghiệp hơn hẳn khi các hình đồng bộ.
 
 ---
 
@@ -92,11 +92,11 @@ Tiêu chí chấm nhấn mạnh **"quality of explanation, organization, and jus
 
 | Thời gian | Người | Nội dung | Chức năng được demo |
 |---|---|---|---|
-| 0:00–2:00 | **TV4** | Giới thiệu nhóm, kiến trúc hệ thống (1 slide trên màn hình), giao diện. **Đăng ký TV4 là nhân viên mới** → nhận diện lại thành công | GUI, đăng ký, ghi điểm danh |
-| 2:00–4:15 | **TV1** | Giải thích ngắn 3 cách train và kết quả AUC. **TV1 đứng vào khung hình khi chưa đăng ký** → hệ thống mời đăng ký → đăng ký → nhận diện đúng. **Innovation:** đeo khẩu trang → vẫn nhận diện đúng | Nhận diện, người lạ, khẩu trang |
-| 4:15–6:15 | **TV2** | Giải thích anti-spoofing. **Giơ ảnh in** → SPOOF. **Giơ điện thoại có ảnh** → SPOOF. Mặt thật → REAL. **Innovation:** thử thách chớp mắt | Liveness, thử thách |
-| 6:15–8:15 | **TV3** | Giải thích model emotion. **Biểu cảm lần lượt**: cười, ngạc nhiên, buồn, giận → icon đổi theo. **Innovation:** mở dashboard xu hướng cảm xúc | Emotion, dashboard |
-| 8:15–8:45 | **TV4** | **Innovation:** cảnh báo người lạ + xuất báo cáo Excel. Tổng kết | Cảnh báo, báo cáo |
+| 0:00–2:00 | **Kiên** | Giới thiệu nhóm, pipeline (1 slide trên màn hình), giao diện. **Đăng ký Kiên là nhân viên mới** → nhận diện lại thành công | GUI, đăng ký, ghi điểm danh |
+| 2:00–4:15 | **Hùng** | Giải thích ngắn detection, 3 cách train và kết quả AUC. **Hùng đứng vào khung hình khi chưa đăng ký** → hệ thống mời đăng ký → đăng ký → nhận diện đúng. **Innovation** (A: đeo khẩu trang vẫn nhận diện đúng · B: cập nhật template) | Detection, nhận diện, người lạ |
+| 4:15–6:15 | **Hiếu** | Giải thích anti-spoofing. **Giơ ảnh in** → SPOOF. **Giơ điện thoại có ảnh** → SPOOF. Mặt thật → REAL. **Innovation:** thử thách chớp mắt | Liveness, thử thách |
+| 6:15–8:15 | **Hưng** | Giải thích model emotion. **Biểu cảm lần lượt**: cười, ngạc nhiên, buồn, giận → icon đổi theo. **Innovation:** mở dashboard xu hướng cảm xúc | Emotion, dashboard |
+| 8:15–8:45 | **Kiên** | **Innovation:** cảnh báo người lạ + xuất báo cáo Excel. Tổng kết | Cảnh báo, báo cáo |
 
 ### 3.4 Checklist trước khi bấm quay
 
@@ -115,9 +115,9 @@ Tiêu chí chấm nhấn mạnh **"quality of explanation, organization, and jus
 
 | # | Sản phẩm | Ai nộp | Kiểm tra |
 |---|---|---|---|
-| 1 | **Source code** (.zip của nhánh `main`, **không** kèm data/weights nặng; có `README.md` hướng dẫn chạy và link Drive tới weights) | TV4 | Giải nén vào thư mục mới → làm theo README → chạy được |
-| 2 | **Group report** (PDF) | TV4 | ≤ 12 trang, đủ Methodology/Results/Discussion, hình rõ nét |
-| 3 | **Link video** | TV4 | Mở bằng cửa sổ ẩn danh xem được |
+| 1 | **Source code** (.zip của nhánh `main`, **không** kèm data/weights nặng; có `README.md` hướng dẫn chạy và link Drive tới weights) | Kiên | Giải nén vào thư mục mới → làm theo README → chạy được |
+| 2 | **Group report** (PDF) | Kiên | ≤ 12 trang, đủ Methodology/Results/Discussion, hình rõ nét |
+| 3 | **Link video** | Kiên | Mở bằng cửa sổ ẩn danh xem được |
 | 4 | **Individual report** (PDF) | **Mỗi người** | ≤ 5 trang |
 | 5 | **Peer evaluation form** | **Mỗi người** | Đánh giá trung thực; bảng khối lượng ở `02_TIMELINE_4_TUAN.md` mục 4 là cơ sở |
 

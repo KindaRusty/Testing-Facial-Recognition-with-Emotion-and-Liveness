@@ -1,1 +1,1 @@
-"""Member 4 - face detection, PyQt5 GUI, SQLite database and system integration."""
+"""Member 4 (Nguyen Thanh Kien) - pipeline integration (detection -> liveness -> recognition -> emotion), PyQt5 GUI and attendance logging."""

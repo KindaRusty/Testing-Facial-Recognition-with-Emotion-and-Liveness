@@ -8,7 +8,7 @@
 0. [Tổng quan: setup gồm những gì](#0-tổng-quan)
 1. [Yêu cầu máy tính](#1-yêu-cầu-máy-tính)
 2. [Cài công cụ nền](#2-cài-công-cụ-nền)
-3. [Trưởng nhóm kỹ thuật (TV4) tạo repo cho nhóm](#3-trưởng-nhóm-kỹ-thuật-tv4-tạo-repo)
+3. [Trưởng nhóm (Kiên) tạo repo cho nhóm](#3-trưởng-nhóm-kiên-tạo-repo)
 4. [Clone repo và tạo môi trường Python](#4-clone-repo-và-tạo-môi-trường-python)
 5. [Cài PyTorch đúng loại máy](#5-cài-pytorch)
 6. [Cài thư viện của dự án](#6-cài-thư-viện-của-dự-án)
@@ -65,10 +65,11 @@ Project-Facial-Recognition-with-Emotion-and-Liveness/
 │   └── download_data.sh        # dataset download via the Kaggle CLI
 ├── src/smartattend/
 │   ├── common/                 # interfaces.py, metrics.py, config.py, dummy.py (SHARED)
-│   ├── recognition/            # TV1
-│   ├── liveness/               # TV2
-│   ├── emotion/                # TV3
-│   └── app/                    # TV4 (+ assets/emotions/ for emotion icons)
+│   ├── detection/              # TV1 Hùng (face detection + alignment)
+│   ├── recognition/            # TV1 Hùng (embedding, face database, matching)
+│   ├── liveness/               # TV2 Hiếu
+│   ├── emotion/                # TV3 Hưng
+│   └── app/                    # TV4 Kiên: pipeline + GUI (+ assets/emotions/ for emotion icons)
 └── tests/
     └── test_interfaces.py      # checks every model follows its interface
 ```
@@ -113,9 +114,9 @@ Cài VS Code tại https://code.visualstudio.com/, sau đó cài các extension:
 
 ---
 
-## 3. Trưởng nhóm kỹ thuật (TV4) tạo repo
+## 3. Trưởng nhóm (Kiên) tạo repo
 
-*Chỉ TV4 làm, những người khác bỏ qua mục này.*
+*Chỉ Kiên làm, những người khác bỏ qua mục này.*
 
 1. Repo GitHub: `Project-Facial-Recognition-with-Emotion-and-Liveness`. Vào **Settings → Collaborators**, mời 3 thành viên với quyền **Write**.
 2. Tạo nhánh `dev` từ `main`:
@@ -239,31 +240,31 @@ python scripts/check_webcam.py      # opens the webcam, shows face boxes + FPS, 
 
 ### 8.2 Tải dataset
 
-Mở `scripts/download_data.sh`, điền slug của 3 dataset vào đầu file (TV1 điền dataset face lấy từ Canvas, TV2 điền dataset spoof, TV3 kiểm tra slug FER-2013). Nếu dataset yêu cầu đồng ý điều khoản, vào trang dataset trên Kaggle bấm **"I Understand and Accept"** trước.
+Mở `scripts/download_data.sh`, điền slug của 3 dataset vào đầu file (Hùng điền dataset face lấy từ Canvas, Hiếu điền dataset spoof, Hưng kiểm tra slug FER-2013). Nếu dataset yêu cầu đồng ý điều khoản, vào trang dataset trên Kaggle bấm **"I Understand and Accept"** trước.
 
 ```bash
 # macOS / Linux / Git Bash on Windows
-bash scripts/download_data.sh face       # downloaded by TV1
-bash scripts/download_data.sh emotion    # downloaded by TV3
-bash scripts/download_data.sh spoof      # downloaded by TV2
+bash scripts/download_data.sh face       # downloaded by Hung (TV1)
+bash scripts/download_data.sh emotion    # downloaded by Hung (TV3)
+bash scripts/download_data.sh spoof      # downloaded by Hieu (TV2)
 ```
 
 **Ai tải gì và tải lên đâu:**
 
 | Dataset | Người tải | Vị trí local | Sau khi tải |
 |---|---|---|---|
-| Face Kaggle của môn học | TV1 | `data/raw/face_kaggle/` | Kiểm tra có đủ `classification_data/`, `verification_data/`, `verification_pairs_val.txt` |
-| FER-2013 | TV3 | `data/raw/emotion_fer2013/` | Kiểm tra có `train/` và `test/`, mỗi thư mục có 7 thư mục con |
-| Anti-spoofing công khai | TV2 | `data/raw/spoof_public/` | ⚠️ CelebA-Spoof bản đầy đủ rất nặng (hàng chục GB), chỉ tải một phần |
-| Dữ liệu tự quay | TV2 | `data/raw/spoof_selfcollected/` | Upload bản gốc lên Drive `SmartAttend/data/` |
+| Face Kaggle của môn học | Hùng | `data/raw/face_kaggle/` | Kiểm tra có đủ `classification_data/`, `verification_data/`, `verification_pairs_val.txt` |
+| FER-2013 | Hưng | `data/raw/emotion_fer2013/` | Kiểm tra có `train/` và `test/`, mỗi thư mục có 7 thư mục con |
+| Anti-spoofing công khai | Hiếu | `data/raw/spoof_public/` | ⚠️ CelebA-Spoof bản đầy đủ rất nặng (hàng chục GB), chỉ tải một phần |
+| Dữ liệu tự quay | Hiếu | `data/raw/spoof_selfcollected/` | Upload bản gốc lên Drive `SmartAttend/data/` |
 
-**TV4 và người không train module đó không cần tải đủ dataset.** Chỉ cần weights từ Drive là chạy được app.
+**Kiên và người không train module đó không cần tải đủ dataset.** Chỉ cần weights từ Drive là chạy được app.
 
 ---
 
 ## 9. Google Drive chung
 
-TV4 tạo cấu trúc sau và chia sẻ quyền Editor cho cả nhóm:
+Kiên tạo cấu trúc sau và chia sẻ quyền Editor cho cả nhóm:
 
 ```
 SmartAttend/                       (Google Drive)
