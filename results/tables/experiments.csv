@@ -1,0 +1,1 @@
+date,member,module,run_name,backbone,loss,lr,batch_size,epochs,optimizer,augmentation,metric_name,metric_value,weights_file,notes

@@ -1,0 +1,29 @@
+# LOCAL environment (laptops): run the real-time app, quick training runs, evaluation.
+# Python 3.11 (recommended). Install PyTorch FIRST and separately - see docs/01_SETUP_MOI_TRUONG.md.
+#
+# Compatibility notes:
+# - mediapipe 0.10.14 pulls in opencv-contrib-python -> do NOT also install opencv-python
+#   (both packages provide the cv2 module and overwrite each other).
+# - keep numpy < 2 so mediapipe/opencv stay stable.
+
+numpy==1.26.4
+opencv-contrib-python==4.10.0.84
+mediapipe==0.10.14
+# mediapipe depends on an unpinned jax; newer jax releases may require numpy 2 -> pin it
+jax==0.4.30
+jaxlib==0.4.30
+protobuf==4.25.5
+PyQt5==5.15.11
+
+timm==1.0.9
+scikit-learn==1.5.2
+pandas==2.2.3
+matplotlib==3.9.2
+seaborn==0.13.2
+pillow==10.4.0
+tqdm==4.66.5
+pyyaml==6.0.2
+openpyxl==3.1.5
+kaggle==1.6.17
+
+pytest==8.3.3
