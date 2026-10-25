@@ -1,0 +1,228 @@
+# 03 — Quy ước làm việc và interface giữa các module
+
+> Đọc kỹ mục 2 (Interface). Đây là "hợp đồng" giúp 4 người làm song song mà không phải chờ nhau.
+
+---
+
+## 1. Quy trình Git
+
+### 1.1 Nhánh
+
+```
+main     ← chỉ chứa bản ổn định; merge từ dev vào mốc 2 (15/11) và ngày chốt code (18/11)
+ └── dev ← nhánh tích hợp; mọi người tạo PR vào đây
+      ├── feature/tv1-triplet
+      ├── feature/tv2-liveness-model
+      ├── feature/tv3-emotion-resnet
+      └── feature/tv4-registration-flow
+```
+
+### 1.2 Quy trình hằng ngày
+
+```bash
+git checkout dev && git pull                     # 1. lấy code mới nhất
+git checkout -b feature/tv1-arcface              # 2. tạo nhánh cho việc mới
+# ... code ...
+pytest                                           # 3. chạy test trước khi commit
+git add src/smartattend/recognition/arcface.py   # 4. add ĐÚNG file (không dùng "git add ." bừa bãi)
+git commit -m "recognition: add ArcFace head"
+git push -u origin feature/tv1-arcface           # 5. đẩy lên rồi tạo Pull Request vào dev trên GitHub
+```
+
+### 1.3 Quy tắc
+
+| Quy tắc | Lý do |
+|---|---|
+| **Không push thẳng vào `main`** | `main` là bản để demo và nộp |
+| PR vào `dev` cần **1 người khác duyệt** (đọc qua, chạy thử nếu là code app) | Mọi người đều biết code của nhau, giúp ích khi phỏng vấn |
+| Mỗi người **chỉ sửa thư mục của mình** + file mình được giao | Tránh xung đột |
+| Muốn sửa `common/` hoặc `configs/config.yaml` → **báo nhóm trước** | Ảnh hưởng mọi người |
+| **Không commit** data, weights, `kaggle.json`, video, notebook còn output | Đã chặn trong `.gitignore`, nhưng vẫn phải cẩn thận |
+| Pull `dev` vào nhánh mình ít nhất 2 ngày/lần | Xung đột nhỏ dễ xử lý hơn xung đột lớn |
+
+### 1.4 Commit message
+
+Dạng `<module>: <việc đã làm>`, tiếng Anh, ngắn gọn:
+
+```
+recognition: add batch-hard triplet loss
+liveness: extract frames from self-collected videos
+emotion: add class weights for imbalanced FER-2013
+app: implement registration with 8-sample averaging
+docs: update timeline after milestone 1
+```
+
+### 1.5 Phân quyền thư mục
+
+| Thư mục / file | Chủ sở hữu | Người khác có được sửa? |
+|---|---|---|
+| `src/smartattend/recognition/` | TV1 | Không (tạo PR và nhờ TV1 duyệt) |
+| `src/smartattend/liveness/` | TV2 | Không |
+| `src/smartattend/emotion/` | TV3 | Không |
+| `src/smartattend/app/` | TV4 | Không |
+| `src/smartattend/common/` | Cả nhóm | Báo nhóm trước khi sửa |
+| `configs/config.yaml` | Cả nhóm | Chỉ sửa **phần của mình** |
+| `results/` | TV3 quản lý | Mọi người thêm file của mình |
+| `docs/` | Cả nhóm | Có |
+
+---
+
+## 2. Interface giữa các module (BẮT BUỘC TUÂN THỦ)
+
+Định nghĩa trong `src/smartattend/common/interfaces.py`. App của TV4 **chỉ** gọi qua các lớp này, nên model thật và model giả thay thế cho nhau được.
+
+### 2.1 Quy ước ảnh
+
+```
+Webcam ──(BGR uint8, kích thước bất kỳ)──► FaceDetector (TV4)
+                                              │
+                         ảnh mặt RGB uint8 (112, 112, 3), đã căn chỉnh
+                                              │
+          ┌───────────────────────┬───────────┴───────────┐
+          ▼                       ▼                       ▼
+   FaceEmbedder (TV1)    LivenessChecker (TV2)   EmotionClassifier (TV3)
+   tự resize nếu cần     tự resize nếu cần       tự chuyển grayscale 48×48
+```
+
+- **Chỉ detector nhận frame BGR** (định dạng mặc định của OpenCV). Mọi thứ giữa các module là **RGB**.
+- Mỗi model **tự xử lý bên trong**: resize, chuẩn hoá (normalize), chuyển grayscale. App không cần biết model cần gì.
+
+### 2.2 Bốn lớp
+
+| Lớp | Người viết | Hàm | Đầu vào | Đầu ra |
+|---|---|---|---|---|
+| `FaceDetector` | TV4 | `detect(frame_bgr)` | frame BGR | `list[DetectedFace]` gồm `box (x,y,w,h)`, `face` RGB 112×112, `score` |
+| `FaceEmbedder` | TV1 | `embed(face)` | RGB 112×112 | `np.ndarray (512,) float32`, **đã chuẩn hoá L2** |
+| `LivenessChecker` | TV2 | `check(face)` | RGB 112×112 | `LivenessResult(is_real: bool, score: float ∈ [0,1])`, score là **xác suất mặt THẬT** |
+| `EmotionClassifier` | TV3 | `predict(face)` | RGB 112×112 | `EmotionResult(label: str, probs: (7,))`, nhãn theo `EMOTION_LABELS` |
+
+### 2.3 Mẫu cài đặt một model thật
+
+```python
+# src/smartattend/recognition/inference.py  (TV1)
+import numpy as np
+import torch
+
+from smartattend.common.config import load_config, resolve
+from smartattend.common.interfaces import FaceEmbedder
+from smartattend.common.metrics import l2_normalize
+
+
+class TorchFaceEmbedder(FaceEmbedder):
+    def __init__(self, cfg: dict | None = None, device: str | None = None):
+        cfg = (cfg or load_config())["recognition"]
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.model = build_model(cfg)                     # hàm của TV1
+        state = torch.load(resolve(cfg["weights"]), map_location=self.device)
+        self.model.load_state_dict(state)
+        self.model.eval().to(self.device)
+
+    @torch.no_grad()
+    def embed(self, face: np.ndarray) -> np.ndarray:
+        x = preprocess(face).to(self.device)              # resize + normalize ĐÚNG như lúc train
+        emb = self.model(x).cpu().numpy()[0]
+        return l2_normalize(emb).astype(np.float32)
+```
+
+### 2.4 Kiểm tra tuân thủ
+
+Khi có model thật, thêm nó vào danh sách `parametrize` trong `tests/test_interfaces.py` rồi chạy `pytest`. **PR nào làm test fail sẽ không được merge.**
+
+### 2.5 Tính độ tương đồng: một chỗ duy nhất
+
+Dùng `smartattend.common.metrics.similarity_score(a, b, metric)` ở **cả** script đánh giá ROC (TV1) **lẫn** app (TV4). Hàm này luôn trả về giá trị "**cao hơn = giống hơn**" (Euclidean được đổi dấu). Nhờ vậy ngưỡng chọn từ ROC dùng thẳng trong app được, không bị nhầm chiều.
+
+---
+
+## 3. File cấu hình `configs/config.yaml`
+
+- **Không hard-code** đường dẫn, ngưỡng, tên file weights trong code. Luôn đọc qua `load_config()` và `resolve()`.
+- Mỗi người chỉ sửa **mục của mình** (`recognition`, `liveness`, `emotion`, `app`).
+- Ngưỡng là **kết quả thí nghiệm**: khi đổi ngưỡng, ghi lý do và nguồn vào commit message, ví dụ `recognition: threshold 0.45 -> 0.52 (EER point, see results/tables/recognition_auc.csv)`.
+
+---
+
+## 4. Quy ước code
+
+| Quy ước | Ví dụ |
+|---|---|
+| Tên file, hàm, biến: `snake_case` | `train_triplet.py`, `compute_auc()` |
+| Tên lớp: `PascalCase` | `TorchFaceEmbedder` |
+| Hằng số: `UPPER_CASE` | `FACE_SIZE` |
+| Mỗi file train chạy được bằng dòng lệnh với tham số | `python -m smartattend.recognition.train --loss triplet --epochs 30` |
+| Không để `print` debug trong code đã merge | Dùng `logging` hoặc `tqdm` |
+| Seed cố định trong mọi script train | `seed_everything(42)` |
+| Đường dẫn dùng `pathlib.Path` | Chạy được trên cả Windows lẫn macOS |
+
+**Cấu trúc file gợi ý cho mỗi module ML (TV1–TV3):**
+
+```
+src/smartattend/<module>/
+├── __init__.py
+├── dataset.py      # Dataset / DataLoader / augmentation
+├── models.py       # kiến trúc mạng (backbone + head)
+├── losses.py       # (nếu có) hàm loss tự viết
+├── train.py        # vòng lặp train, lưu checkpoint, ghi experiments.csv
+├── evaluate.py     # tính chỉ số, xuất bảng vào results/tables, hình vào results/figures
+└── inference.py    # lớp cài đặt interface, dùng trong app
+```
+
+---
+
+## 5. Chia sẻ weights
+
+1. Train xong → đặt tên theo quy ước trong `weights/README.md`, ví dụ `arcface_v2_auc0.953.pth`.
+2. Upload lên Drive `SmartAttend/weights/<module>/`.
+3. Thêm một dòng vào **bảng nhật ký** trong `weights/README.md` (bảng này nằm trong git).
+4. Bản tốt nhất → copy thành `<model>_best.pth` và cập nhật `configs/config.yaml`.
+5. Nhắn nhóm: *"Đã có weights mới cho <module>, AUC/ACER/Acc = …"*
+
+> Chỉ lưu `state_dict` (`torch.save(model.state_dict(), path)`), không lưu cả object model. File nhỏ hơn và không hỏng khi code thay đổi.
+
+---
+
+## 6. Chia quota GPU
+
+Google Sheet **"GPU booking"** (TV1 quản lý):
+
+| Tài khoản Kaggle | Chủ | Tuần 1 | Tuần 2 | Tuần 3 | Tuần 4 |
+|---|---|---|---|---|---|
+| kaggle-tv1 | TV1 | TV1 Softmax/Triplet | TV1 | TV1 ArcFace | TV1 khẩu trang |
+| kaggle-tv2 | TV2 | TV2 | TV2 | TV2 | dự phòng |
+| kaggle-tv3 | TV3 | TV3 | TV3 | dự phòng | dự phòng |
+| kaggle-tv4 | TV4 | **TV1 Triplet (phụ)** | **TV1** | dự phòng | dự phòng |
+
+TV4 hầu như không cần GPU, nên quota của TV4 nhường cho **TV1**, module tốn GPU nhất. Mỗi người tự dùng tài khoản của mình; nhờ người khác chạy hộ bằng cách chia sẻ notebook, **không chia sẻ mật khẩu**.
+
+---
+
+## 7. Nhật ký thí nghiệm `results/tables/experiments.csv`
+
+**Mỗi lần train đều phải ghi**, kể cả lần thất bại. Đây là nguyên liệu chính cho phần Results/Discussion và cho phỏng vấn ("em đã thử những gì?").
+
+```csv
+date,member,module,run_name,backbone,loss,lr,batch_size,epochs,optimizer,augmentation,metric_name,metric_value,weights_file,notes
+2026-10-29,TV1,recognition,softmax_v1,resnet18,ce,0.1,256,20,sgd,flip+crop,auc_cosine,0.912,softmax_v1_auc0.912.pth,baseline
+2026-11-02,TV1,recognition,triplet_v1,resnet18,triplet_m0.3,0.001,128,30,adam,flip+crop,auc_cosine,0.701,-,collapse sau epoch 5 -> giảm lr
+```
+
+---
+
+## 8. Thế nào là "XONG" (Definition of Done)
+
+Một việc chỉ được tính là xong khi:
+
+- [ ] Code nằm trong `dev` qua PR đã được duyệt
+- [ ] `pytest` pass
+- [ ] Chạy được trên máy của **người khác** (ít nhất là máy TV4)
+- [ ] Kết quả đã ghi vào `experiments.csv` và có biểu đồ/bảng trong `results/`
+- [ ] Weights đã upload lên Drive và ghi vào nhật ký
+- [ ] Có 3–5 gạch đầu dòng nháp cho report (đã làm gì, vì sao chọn vậy)
+
+---
+
+## 9. Đạo đức và quyền riêng tư
+
+- Chỉ thu ảnh/video khuôn mặt của **thành viên trong nhóm** (và người khác **có đồng ý bằng văn bản**). Mẫu form đồng ý nằm trong `members/TV2_ANTI_SPOOFING.md`.
+- Dữ liệu tự quay **chỉ lưu trong Drive của nhóm**, không công khai, **xoá sau khi kết thúc môn học**.
+- Report nên có một đoạn ngắn về đạo đức: đồng ý của người dùng, lưu embedding thay vì ảnh, rủi ro của việc giám sát cảm xúc nơi làm việc. Đây là điểm cộng cho phần Discussion.

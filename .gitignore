@@ -1,0 +1,48 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# ---- Môi trường ảo ----
+.venv/
+venv/
+env/
+
+# ---- Dữ liệu: KHÔNG BAO GIỜ commit (quá nặng + có ảnh khuôn mặt) ----
+data/**
+!data/README.md
+
+# ---- Trọng số model: chia sẻ qua Google Drive, không qua git ----
+weights/**
+!weights/README.md
+*.pth
+*.pt
+*.ckpt
+*.onnx
+
+# ---- Dữ liệu runtime của app (database, ảnh người lạ) ----
+app_data/**
+!app_data/README.md
+*.db
+*.sqlite
+
+# ---- Bí mật ----
+kaggle.json
+.env
+
+# ---- Notebook / IDE / OS ----
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ---- Video demo ----
+*.mp4
+*.mkv
+*.mov

@@ -1,0 +1,45 @@
+# Cấu hình chung cho toàn hệ thống. Mọi đường dẫn tính từ thư mục gốc của repo.
+# Quy tắc: KHÔNG hard-code đường dẫn/ngưỡng trong code - luôn đọc từ file này.
+
+paths:
+  data_root: data
+  weights_root: weights
+  results_root: results
+  database: app_data/smartattend.db
+  unknown_snapshots: app_data/unknown
+
+face:
+  size: 112          # kích thước ảnh mặt đã căn chỉnh mà detector trả về (RGB, 112x112)
+  margin: 0.20       # nới khung mặt thêm 20% mỗi chiều - PHẢI khớp cách crop của dataset train
+  min_confidence: 0.6
+
+recognition:          # Thành viên 1
+  model: arcface      # softmax | triplet | arcface - chọn theo kết quả AUC tốt nhất
+  backbone: resnet18
+  embedding_dim: 512
+  input_size: 112
+  weights: weights/recognition/arcface_best.pth
+  metric: cosine      # cosine | euclidean
+  threshold: 0.45     # TẠM THỜI - cập nhật từ đường ROC (results/tables/recognition_auc.csv)
+
+liveness:             # Thành viên 2
+  backbone: mobilenetv3_small_100
+  input_size: 112
+  weights: weights/liveness/mobilenetv3_best.pth
+  threshold: 0.50     # score >= threshold -> REAL
+  smooth_window: 10   # trung bình score qua N frame gần nhất
+
+emotion:              # Thành viên 3
+  backbone: resnet18
+  input_size: 48      # FER-2013 gốc là 48x48 grayscale; ResNet-18 tự phóng lên 96 bên trong inference
+  weights: weights/emotion/resnet18_best.pth
+  labels: [angry, disgust, fear, happy, sad, surprise, neutral]
+  every_n_frames: 3   # chỉ chạy emotion mỗi 3 frame để giữ FPS
+
+app:                  # Thành viên 4
+  camera_index: 0
+  use_dummy_models: true            # true trong tuần 1-2; chuyển false khi có weights thật
+  attendance_cooldown_minutes: 30   # không ghi điểm danh trùng trong khoảng này
+  live_frames_required: 8           # phải REAL liên tục N frame mới ghi điểm danh
+  registration_samples: 8           # số ảnh chụp khi đăng ký người mới
+  unknown_alert_count: 3            # người lạ xuất hiện >= N lần -> cảnh báo (innovation TV4)
