@@ -67,7 +67,8 @@ docs/                      project plan
 ## Running the app
 
 ```bash
-python -m smartattend.app.main     # implemented by Member 4 in weeks 1-2
+python -m smartattend.app.main               # opens the main window with the webcam
+python -m smartattend.app.main --camera 1    # use another camera
 ```
 
 ## Attribution

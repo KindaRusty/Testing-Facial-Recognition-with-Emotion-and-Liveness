@@ -1,0 +1,99 @@
+"""GUI skeleton tests. Run headless (offscreen Qt platform) with a fake camera, so no webcam is needed."""
+
+import os
+
+import numpy as np
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PyQt5")
+
+from PyQt5.QtWidgets import QApplication  # noqa: E402
+
+from smartattend.app import video_thread  # noqa: E402
+from smartattend.app.main_window import BUTTON_NAMES, MainWindow  # noqa: E402
+from smartattend.common.config import load_config  # noqa: E402
+
+
+class FakeCapture:
+    """Stands in for cv2.VideoCapture: returns a fixed number of blue frames, then stops."""
+
+    def __init__(self, index, n_frames=5, opened=True):
+        self.n_frames = n_frames
+        self.opened = opened
+
+    def isOpened(self):
+        return self.opened
+
+    def set(self, prop, value):
+        return True
+
+    def read(self):
+        if self.n_frames == 0:
+            return False, None
+        self.n_frames -= 1
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        frame[..., 0] = 255  # BGR blue
+        return True, frame
+
+    def release(self):
+        pass
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+def test_bgr_to_qimage_converts_colours(app):
+    frame = np.zeros((4, 6, 3), dtype=np.uint8)
+    frame[..., 2] = 255  # BGR red
+    image = video_thread.bgr_to_qimage(frame)
+    assert (image.width(), image.height()) == (6, 4)
+    colour = image.pixelColor(0, 0)
+    assert (colour.red(), colour.green(), colour.blue()) == (255, 0, 0)
+
+
+def test_video_thread_emits_frames_and_results(app, monkeypatch):
+    monkeypatch.setattr(video_thread.cv2, "VideoCapture", FakeCapture)
+    calls = []
+
+    def process(frame_idx, frame):
+        calls.append(frame_idx)
+        return [f"face-{frame_idx}"]
+
+    thread = video_thread.VideoThread(0, process)
+    received, errors = [], []
+    thread.frame_ready.connect(lambda image, results, fps: received.append((image.size(), results, fps)))
+    thread.error.connect(errors.append)
+    thread.run()  # call run() directly so signals are delivered synchronously
+
+    assert calls == [0, 1, 2, 3, 4]
+    assert [r[1] for r in received] == [[f"face-{i}"] for i in range(5)]
+    assert received[0][0].width() == 640
+    assert all(fps > 0 for _, _, fps in received)
+    assert errors == ["Camera stopped sending frames."]
+
+
+def test_video_thread_reports_closed_camera(app, monkeypatch):
+    monkeypatch.setattr(video_thread.cv2, "VideoCapture", lambda i: FakeCapture(i, opened=False))
+    thread = video_thread.VideoThread(3)
+    errors = []
+    thread.error.connect(errors.append)
+    thread.run()
+    assert len(errors) == 1 and "camera 3" in errors[0]
+
+
+def test_main_window_layout_and_frame_update(app):
+    window = MainWindow(load_config())
+    assert tuple(window.buttons) == BUTTON_NAMES
+    assert window.banner.isHidden()
+
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    window.on_frame(video_thread.bgr_to_qimage(frame), [], 14.24)
+    assert window.fps_label.text() == "FPS 14.2"
+    assert not window.video_label.pixmap().isNull()
+
+    window.on_error("Cannot open camera 0.")
+    assert window.video_label.text() == "Cannot open camera 0."
+    window.close()
