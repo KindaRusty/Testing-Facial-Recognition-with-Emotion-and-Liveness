@@ -104,8 +104,10 @@ git config --global user.name "Ten Cua Ban"
 git config --global user.email "email-dang-ky-github@example.com"
 ```
 
-### 2.2 Miniconda (khuyến nghị) hoặc Python 3.11
-- **Cách A, khuyến nghị:** cài **Miniconda** tại https://docs.conda.io/en/latest/miniconda.html. Conda tạo Python 3.11 riêng, không đụng tới Python của máy.
+### 2.2 Anaconda, Miniconda hoặc Python 3.11
+- **Đã cài Anaconda?** Bạn có thể dùng luôn; không cần cài thêm Miniconda. Trên Windows, mở **Anaconda Prompt** để chạy các lệnh `conda` bên dưới.
+- **Chưa có Conda?** Cài **Miniconda** (nhẹ hơn, khuyến nghị) tại https://docs.conda.io/en/latest/miniconda.html hoặc **Anaconda Distribution** tại https://www.anaconda.com/download. Cả hai đều dùng được với `environment.yml` của dự án.
+- Conda tạo môi trường Python riêng cho dự án, không cần thay đổi Python cài trên máy. Không cài thư viện dự án vào môi trường `base`.
 - **Cách B:** cài Python **3.11** tại https://www.python.org/downloads/. Trên Windows nhớ tick **"Add python.exe to PATH"**.
 
 > ❗ **Không dùng Python 3.13.** mediapipe chưa hỗ trợ bản này. Python 3.12 chạy được nhưng nhóm thống nhất dùng 3.11 để tránh lỗi "máy tôi chạy được, máy bạn không".
@@ -143,7 +145,7 @@ git checkout dev
 
 ### 4.2 Tạo môi trường
 
-**Cách A: Conda (khuyến nghị, giống nhau trên mọi hệ điều hành)**
+**Cách A: Conda (Anaconda hoặc Miniconda; khuyến nghị, giống nhau trên mọi hệ điều hành)**
 ```bash
 conda env create -f environment.yml
 conda activate smartattend
@@ -386,7 +388,7 @@ CKPT_DIR = '/kaggle/working/checkpoints'   # download after the run finishes, th
 
 ## ✅ Checklist hoàn thành setup (mỗi người tự tick)
 
-- [ ] Cài Git, Miniconda/Python 3.11, VS Code
+- [ ] Cài Git, Anaconda/Miniconda/Python 3.11, VS Code
 - [ ] Clone repo, đang ở nhánh `dev`
 - [ ] Tạo và kích hoạt môi trường `smartattend`
 - [ ] Cài PyTorch **trước**, đúng loại máy

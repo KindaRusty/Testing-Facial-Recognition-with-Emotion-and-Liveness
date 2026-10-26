@@ -1,3 +1,4 @@
+# Works with Anaconda or Miniconda.
 # Step 1:  conda env create -f environment.yml   ->   conda activate smartattend
 # Step 2:  install PyTorch for your machine (docs/01_SETUP_MOI_TRUONG.md, step 5) - MUST happen before step 3
 # Step 3:  pip install -r requirements.txt  &&  pip install -e .
