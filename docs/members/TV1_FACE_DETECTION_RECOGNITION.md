@@ -46,8 +46,8 @@ notebooks/tv1_recognition_*.ipynb
 
 | Ngày | Việc | Giờ | Ghi chú |
 |---|---|---|---|
-| T2 26 | Setup môi trường; **bắt đầu tải dataset face ngay** | 2,5 | Tải trong lúc setup |
-| T3 27 | **Khám phá dữ liệu:** số ID, số ảnh/ID, **kích thước ảnh**, mặt được crop chặt hay rộng; mở 20 ảnh mẫu; đọc `verification_pairs_val.txt` | 2 | Quyết định `face.margin` từ đây |
+| T2 26 | Setup môi trường; **chấp nhận luật competition trên Kaggle**, rồi `bash scripts/download_data.sh face` | 2,5 | Dataset là **competition**, chưa chấp nhận luật sẽ bị lỗi 403 |
+| T3 27 | **Khám phá dữ liệu:** chạy `python scripts/inspect_face_dataset.py` (số ID, số ảnh/ID, **độ phân giải**, đường dẫn hỏng trong file cặp, file cặp nào có nhãn); mở 20 ảnh mẫu xem mặt được crop chặt hay rộng | 2 | Quyết định `face.margin` và `recognition.input_size` từ đây (mục 3.0) |
 | T3 27 | Zip dataset → Drive `SmartAttend/data/face_kaggle.zip`; tạo Kaggle Dataset private | 1 | |
 | T4 28 | `dataset.py` + `models.py` → chạy thử 1 epoch → **gửi job Softmax trên Kaggle** | 3 | **Job đầu tiên, chạy nền** trong lúc làm detector |
 | T4 28 – T5 29 | **`mediapipe_detector.py`** (mục 3.1): so sánh 10 ảnh crop từ webcam với 10 ảnh dataset, đặt cạnh nhau → chỉnh margin → **giao Hiếu + Kiên** | 4 | ⚠️ **Hiếu cần vào T5 29** để tách frame sau buổi quay |
@@ -92,6 +92,27 @@ Hoàn thiện 3.2 + 4.1 trong group report; individual report.
 ---
 
 ## 3. Đặc tả kỹ thuật (điểm khởi đầu, chỉnh theo kết quả thực tế)
+
+### 3.0 Dataset: Kaggle competition `11-785-fall-20-homework-2-part-2` (CMU 11-785, Fall 2020)
+
+Các con số dưới đây phải xác nhận bằng `inspect_face_dataset.py`, **không** lấy từ trí nhớ hay bài viết trên mạng (mỗi học kỳ CMU dùng dataset khác nhau).
+
+| Cần kiểm tra | Ảnh hưởng tới | Làm gì |
+|---|---|---|
+| **Độ phân giải ảnh** (ảnh nhỏ, ví dụ 64×64, hay 112×112) | Input của model, tốc độ train, cách crop webcam | Đặt `recognition.input_size` = độ phân giải gốc. Ảnh nhỏ thì bỏ maxpool của ResNet (mục 3.2) thay vì phóng to ảnh (phóng to làm train chậm hơn nhiều mà không thêm thông tin). Trong `inference.py`, thu nhỏ ảnh crop 112×112 từ webcam về đúng kích thước này |
+| **Cách crop** (chặt hay rộng, đã căn chỉnh chưa) | Detector | Chỉnh `face.margin` cho ảnh webcam trông giống ảnh train |
+| **val/test có cùng ID với train không** | Cách đánh giá | Thường là có (closed-set): chỉ dùng để tính **classification accuracy** cho Softmax/ArcFace. Triplet không dùng val/test |
+| **`verification_pairs_test.txt` có nhãn không** | Tính AUC | Nếu không có nhãn thì **chỉ tính AUC trên `verification_pairs_val.txt`**, đúng như đề yêu cầu |
+| **Đường dẫn trong file cặp** | Script đánh giá | Script báo số đường dẫn không tìm thấy; phải bằng 0 trước khi tính AUC |
+
+**Tránh "học tủ" trên tập đánh giá:** `verification_pairs_val.txt` là thước đo cuối cùng trong report. Nếu dùng chính file này để chọn epoch, chọn siêu tham số **và** báo cáo AUC, con số sẽ đẹp hơn thực tế. Cách làm:
+- **Chọn epoch và siêu tham số:** dùng một file cặp phụ, tự tạo từ `val_data` (cặp cùng ID = 1, khác ID = 0, cân bằng 50/50, seed cố định).
+- **Báo cáo AUC cuối cùng và chọn ngưỡng:** dùng `verification_pairs_val.txt`. Ghi rõ cách làm này trong report.
+
+**Domain gap với webcam:** ảnh trong dataset khác ảnh webcam (độ phân giải, ánh sáng, nguồn ảnh). AUC trên dataset cao chưa chắc nhận diện tốt trên webcam. Vì vậy vẫn phải **test webcam với 4 thành viên** (mục 3.4) và chọn ngưỡng cuối cùng từ cả hai nguồn.
+
+**Train trên Kaggle Notebook:** bấm *Add Input → Competitions* → chọn competition này. Dữ liệu nằm sẵn ở `/kaggle/input/11-785-fall-20-homework-2-part-2/`, không cần tải hay zip lên Drive.
+
 
 ### 3.1 Face detection và căn chỉnh
 
@@ -230,7 +251,7 @@ Theo agreement, Hùng phụ trách 4 mảng (detection, embedding/matching, face
 | Chọn khi | Mốc 1 đạt đúng hạn | Triplet hoặc face database bị trễ |
 
 **A, phương pháp:**
-1. `masks.py`: MediaPipe Face Mesh **offline** lấy landmark mũi, má, cằm → vẽ đa giác che nửa dưới khuôn mặt, màu/hoạ tiết ngẫu nhiên. Không có landmark thì dùng đa giác cố định theo tỉ lệ ảnh đã căn chỉnh.
+1. `masks.py`: MediaPipe Face Mesh **offline** lấy landmark mũi, má, cằm → vẽ đa giác che nửa dưới khuôn mặt, màu/hoạ tiết ngẫu nhiên. Nếu ảnh dataset quá nhỏ (ví dụ 64×64), Face Mesh thường không bắt được landmark, khi đó dùng **đa giác cố định theo tỉ lệ ảnh đã căn chỉnh** (ảnh dataset đã được căn chỉnh nên vị trí mũi, cằm gần như cố định).
 2. Fine-tune model tốt nhất với **50% xác suất** đeo khẩu trang tổng hợp; lr 1e-3 → cosine, 5–10 epoch.
 3. Đánh giá:
 

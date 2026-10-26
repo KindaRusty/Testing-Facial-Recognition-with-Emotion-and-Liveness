@@ -62,7 +62,8 @@ Project-Facial-Recognition-with-Emotion-and-Liveness/
 │   ├── setup_folders.py        # creates the folders git does not track
 │   ├── check_env.py            # environment check
 │   ├── check_webcam.py         # webcam + MediaPipe check
-│   └── download_data.sh        # dataset download via the Kaggle CLI
+│   ├── download_data.sh        # dataset download via the Kaggle CLI
+│   └── inspect_face_dataset.py # face dataset check: counts, resolution, pair file
 ├── src/smartattend/
 │   ├── common/                 # interfaces.py, metrics.py, config.py, dummy.py (SHARED)
 │   ├── detection/              # TV1 Hùng (face detection + alignment)
@@ -240,7 +241,9 @@ python scripts/check_webcam.py      # opens the webcam, shows face boxes + FPS, 
 
 ### 8.2 Tải dataset
 
-Mở `scripts/download_data.sh`, điền slug của 3 dataset vào đầu file (Hùng điền dataset face lấy từ Canvas, Hiếu điền dataset spoof, Hưng kiểm tra slug FER-2013). Nếu dataset yêu cầu đồng ý điều khoản, vào trang dataset trên Kaggle bấm **"I Understand and Accept"** trước.
+Dataset face là **Kaggle competition** `11-785-fall-20-homework-2-part-2` (đã điền sẵn trong `scripts/download_data.sh`). **Trước lần tải đầu tiên**, người tải phải đăng nhập Kaggle, mở https://www.kaggle.com/competitions/11-785-fall-20-homework-2-part-2/rules và **chấp nhận luật**, nếu không sẽ bị lỗi 403. Hiếu điền slug dataset spoof; Hưng kiểm tra slug FER-2013. Dataset thường cũng có thể yêu cầu bấm **"I Understand and Accept"**.
+
+Sau khi tải dataset face, chạy `python scripts/inspect_face_dataset.py` để xem độ phân giải, số ID và kiểm tra file cặp.
 
 ```bash
 # macOS / Linux / Git Bash on Windows
@@ -253,7 +256,7 @@ bash scripts/download_data.sh spoof      # downloaded by Hieu (TV2)
 
 | Dataset | Người tải | Vị trí local | Sau khi tải |
 |---|---|---|---|
-| Face Kaggle của môn học | Hùng | `data/raw/face_kaggle/` | Kiểm tra có đủ `classification_data/`, `verification_data/`, `verification_pairs_val.txt` |
+| Face Kaggle của môn học (competition) | Hùng | `data/raw/face_kaggle/` | Chạy `inspect_face_dataset.py`: đủ `classification_data/`, `verification_data/`, `verification_pairs_val.txt`; 0 đường dẫn hỏng |
 | FER-2013 | Hưng | `data/raw/emotion_fer2013/` | Kiểm tra có `train/` và `test/`, mỗi thư mục có 7 thư mục con |
 | Anti-spoofing công khai | Hiếu | `data/raw/spoof_public/` | ⚠️ CelebA-Spoof bản đầy đủ rất nặng (hàng chục GB), chỉ tải một phần |
 | Dữ liệu tự quay | Hiếu | `data/raw/spoof_selfcollected/` | Upload bản gốc lên Drive `SmartAttend/data/` |
@@ -335,7 +338,8 @@ token = UserSecretsClient().get_secret('GH_TOKEN')
 !pip install -q -r requirements-train.txt && pip install -q -e .
 
 # Datasets added via "Add Input" live in /kaggle/input/<name>/ -> symlink instead of copying
-!mkdir -p data/raw && ln -s /kaggle/input/<dataset-name> data/raw/face_kaggle
+# The face dataset is a competition: Add Input -> Competitions -> 11-785-fall-20-homework-2-part-2
+!mkdir -p data/raw && ln -s /kaggle/input/11-785-fall-20-homework-2-part-2 data/raw/face_kaggle
 
 import torch; print(torch.__version__, torch.cuda.device_count(), 'GPU')
 CKPT_DIR = '/kaggle/working/checkpoints'   # download after the run finishes, then upload to Drive

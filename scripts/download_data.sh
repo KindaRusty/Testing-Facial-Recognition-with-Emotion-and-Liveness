@@ -3,15 +3,16 @@
 #   bash scripts/download_data.sh [face|emotion|spoof|all]
 # Requires kaggle.json in place (see docs/01_SETUP_MOI_TRUONG.md, section 8).
 #
-# !!! Fill in the dataset slugs below before running (or export them as env vars) !!!
-#   - FACE_DATASET: from the COS30082 Kaggle link on Canvas ("owner/dataset-name")
+# Sources (override any of them with an env var of the same name):
+#   - FACE_COMPETITION: the course dataset is a Kaggle COMPETITION, not a regular dataset.
+#     Before the first download, open the competition page while logged in and accept its rules
+#     (https://www.kaggle.com/competitions/11-785-fall-20-homework-2-part-2/rules), otherwise Kaggle returns 403.
 #   - EMOTION_DATASET: FER-2013 image-folder version (msambare/fer2013) - double-check on Kaggle
 #   - SPOOF_DATASET: anti-spoofing dataset chosen by the team (see docs/members/TV2_ANTI_SPOOFING.md)
-# If a dataset belongs to a competition, use "kaggle competitions download -c <name>" instead.
 
 set -euo pipefail
 
-FACE_DATASET="${FACE_DATASET:-}"
+FACE_COMPETITION="${FACE_COMPETITION:-11-785-fall-20-homework-2-part-2}"
 EMOTION_DATASET="${EMOTION_DATASET:-msambare/fer2013}"
 SPOOF_DATASET="${SPOOF_DATASET:-}"
 
@@ -39,12 +40,29 @@ download() {
   echo "[DONE] $label -> $dest"
 }
 
+download_competition() {
+  local name="$1" dest="$2" label="$3"
+  if [[ -n "$(ls -A "$dest" 2>/dev/null | grep -v '^.gitkeep$' || true)" ]]; then
+    echo "[EXISTS] $label: $dest is not empty, skipping"
+    return
+  fi
+  mkdir -p "$dest"
+  echo "[DOWNLOAD] $label <- competition $name"
+  kaggle competitions download -c "$name" -p "$dest"
+  # The competitions command has no --unzip flag; Python's zipfile works on every OS (incl. Git Bash).
+  for zip in "$dest"/*.zip; do
+    [[ -e "$zip" ]] || continue
+    python -m zipfile -e "$zip" "$dest" && rm "$zip"
+  done
+  echo "[DONE] $label -> $dest  (next: python scripts/inspect_face_dataset.py)"
+}
+
 case "$TARGET" in
-  face)    download "$FACE_DATASET"    "$RAW_DIR/face_kaggle"     "Face recognition" ;;
+  face)    download_competition "$FACE_COMPETITION" "$RAW_DIR/face_kaggle" "Face recognition" ;;
   emotion) download "$EMOTION_DATASET" "$RAW_DIR/emotion_fer2013" "Emotion (FER-2013)" ;;
   spoof)   download "$SPOOF_DATASET"   "$RAW_DIR/spoof_public"    "Anti-spoofing" ;;
   all)
-    download "$FACE_DATASET"    "$RAW_DIR/face_kaggle"     "Face recognition"
+    download_competition "$FACE_COMPETITION" "$RAW_DIR/face_kaggle" "Face recognition"
     download "$EMOTION_DATASET" "$RAW_DIR/emotion_fer2013" "Emotion (FER-2013)"
     download "$SPOOF_DATASET"   "$RAW_DIR/spoof_public"    "Anti-spoofing"
     ;;
