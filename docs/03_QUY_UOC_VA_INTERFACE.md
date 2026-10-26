@@ -233,7 +233,39 @@ Một việc chỉ được tính là xong khi:
 
 ---
 
-## 9. Đạo đức và quyền riêng tư
+## 9. GitHub Issues, Project và theo dõi đóng góp
+
+**Issues:** toàn bộ việc trong plan đã có sẵn thành Issue **#4–#68**:
+- 5 issue cha (epic): **#4** cả nhóm · **#5** Hùng · **#6** Hiếu · **#7** Hưng · **#8** Kiên. Mỗi epic có thanh tiến độ của các sub-issue.
+- Label: module (`detection-recognition`, `liveness`, `emotion`, `integration`, `report`, `pm`, `shared`), ưu tiên (`P0`, `P1`), tuần (`week-1` … `week-5`), loại (`epic`, `milestone`, `innovation`).
+- Đầu mỗi Issue ghi sẵn **Owner · Due · Estimate · Priority**.
+- **Project và Milestones** phải tạo bằng giao diện GitHub: làm theo checklist trong Issue **#9** (Kiên).
+
+**Quy tắc khi làm việc với Issue:**
+- PR ghi `Closes #<số>` trong mô tả, để khi merge thì Issue tự đóng và thẻ tự chuyển sang Done.
+- Khi đóng Issue, điền trường **Actual hours** trên Project.
+- Bị chặn: thêm label `blocked` và ghi rõ đang chờ ai. Cần giúp: label `help-wanted`. Đề xuất ý tưởng: tạo Issue mới với label `idea`.
+
+**Bằng chứng cho phiếu peer evaluation** (6 tiêu chí, mỗi tiêu chí 1–5 điểm):
+
+| Tiêu chí | Bằng chứng |
+|---|---|
+| Dependability | Ngày đóng Issue so với Due date; điểm danh trong `docs/meetings/` |
+| Intellectual Contribution | Issue có label `idea`; cột "Proposed by" trong biên bản họp |
+| Overall Contribution | Issue đã đóng, PR đã merge, **PR review cho người khác** |
+| Quality & effort | Estimate so với Actual hours; số vòng sửa sau review; test pass |
+| Interacting with teammates | Bình luận trong review, Issue `help-wanted` đã hỗ trợ |
+| Knowledge & skills | Kết quả model, `experiments.csv`, buổi giảng chéo (#62) |
+
+- Mỗi người **commit bằng tài khoản của chính mình**. Khi làm cặp, thêm dòng `Co-authored-by: Tên <email>` vào commit.
+- Report trên Google Docs: biên tập phần của người khác bằng chế độ **Suggesting**.
+- Số commit hay số dòng code **không** phản ánh chất lượng. Dữ liệu chỉ là bằng chứng tham khảo, không thay cho đánh giá trung thực.
+
+**Biên bản họp:** copy `docs/meetings/TEMPLATE.md` thành `docs/meetings/YYYY-MM-DD.md` cho mỗi buổi họp (Issue #46).
+
+---
+
+## 10. Đạo đức và quyền riêng tư
 
 - Chỉ thu ảnh/video khuôn mặt của **thành viên trong nhóm** (và người khác **có đồng ý bằng văn bản**). Mẫu form đồng ý nằm trong `members/TV2_ANTI_SPOOFING.md`.
 - Dữ liệu tự quay **chỉ lưu trong Drive của nhóm**, không công khai, **xoá sau khi kết thúc môn học**.
