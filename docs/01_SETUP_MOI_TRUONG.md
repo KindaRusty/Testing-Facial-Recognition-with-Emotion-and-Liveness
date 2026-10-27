@@ -105,7 +105,7 @@ git config --global user.email "email-dang-ky-github@example.com"
 ```
 
 ### 2.2 Anaconda, Miniconda hoặc Python 3.11
-- **Đã cài Anaconda?** Bạn có thể dùng luôn; không cần cài thêm Miniconda. Trên Windows, mở **Anaconda Prompt** để chạy các lệnh `conda` bên dưới.
+- **Đã cài Anaconda Navigator?** Bạn thường đã có Conda; không cần tải riêng hoặc tìm thư mục `conda` trong repo. Trên Windows, mở **Anaconda Prompt** từ menu Start để chạy các lệnh `conda` bên dưới. Nếu không thấy Anaconda Prompt, có thể tạo môi trường bằng Navigator theo mục 4.2.
 - **Chưa có Conda?** Cài **Miniconda** (nhẹ hơn, khuyến nghị) tại https://docs.conda.io/en/latest/miniconda.html hoặc **Anaconda Distribution** tại https://www.anaconda.com/download. Cả hai đều dùng được với `environment.yml` của dự án.
 - Conda tạo môi trường Python riêng cho dự án, không cần thay đổi Python cài trên máy. Không cài thư viện dự án vào môi trường `base`.
 - **Cách B:** cài Python **3.11** tại https://www.python.org/downloads/. Trên Windows nhớ tick **"Add python.exe to PATH"**.
@@ -146,11 +146,34 @@ git checkout dev
 ### 4.2 Tạo môi trường
 
 **Cách A: Conda (Anaconda hoặc Miniconda; khuyến nghị, giống nhau trên mọi hệ điều hành)**
+
+> ⚠️ **Chỉ tạo môi trường một lần.** Nếu bạn đã tạo `smartattend` hoặc đã cài PyTorch/thư viện ở mục 5–6, **không chạy lại lệnh tạo môi trường và không Import lại `environment.yml` trong Navigator**. Lệnh `conda env create` thường báo môi trường đã tồn tại rồi dừng, chứ không cập nhật môi trường đó. Hãy kích hoạt môi trường hiện có rồi tiếp tục từ bước chưa hoàn thành. Nếu xóa/tạo lại môi trường, các gói đã cài thủ công có thể mất; dữ liệu và mã nguồn trong repo là riêng. Không cần xóa hoặc tạo lại môi trường để tiếp tục setup.
+
+Mở terminal mới hoặc quay lại setup sau đó thì chỉ cần chạy:
+
+```bash
+conda activate smartattend
+```
+
+Nếu lệnh báo môi trường chưa tồn tại, hãy kiểm tra tên trong `conda env list`. Chỉ chạy lệnh tạo bên dưới khi đây là lần setup đầu tiên (hoặc bạn đã chủ động xác nhận môi trường thực sự không còn):
+
 ```bash
 conda env create -f environment.yml
 conda activate smartattend
 python --version          # must print Python 3.11.x
 ```
+
+**Dùng PowerShell hoặc Terminal tích hợp trong VS Code trên Windows lần đầu:**
+1. Mở **Anaconda Prompt** từ menu Start. Đây chỉ là bước cấu hình một lần; không cần mở terminal trong thư mục cài Anaconda.
+2. Chạy `conda init powershell`, sau đó đóng Anaconda Prompt và mở lại PowerShell/VS Code Terminal.
+3. Trong VS Code Terminal, vào thư mục repo rồi chạy `conda activate smartattend` nếu môi trường đã được tạo. Nếu `conda` vẫn chưa được nhận diện, mở lại terminal; nếu vẫn lỗi, dùng Anaconda Prompt để kích hoạt môi trường và tiếp tục các bước cài đặt trong terminal đó. Chỉ tạo môi trường nếu chưa có `smartattend`.
+
+**Nếu dùng Anaconda Navigator (không dùng terminal):**
+1. Nếu chưa có môi trường, mở tab **Environments** → chọn **Import**.
+2. Chọn file `environment.yml` trong thư mục repo, đặt tên môi trường là `smartattend` nếu được hỏi, rồi bắt đầu import. **Không import lại nếu `smartattend` đã tồn tại hoặc bạn đã cài thêm gói vào đó.**
+3. Khi import xong, chọn môi trường `smartattend` → **Open Terminal**. Kiểm tra bằng `python --version` (cần hiện Python 3.11.x), rồi tiếp tục cài PyTorch ở mục 5 và thư viện ở mục 6 trong terminal đó.
+
+> **Tiếp tục setup đã làm dở:** kích hoạt `smartattend`, bỏ qua các bước đã hoàn thành và tiếp tục ở bước kế tiếp. Không chạy lại tuần tự từ đầu.
 
 **Cách B: venv**
 
@@ -228,18 +251,20 @@ python scripts/check_webcam.py      # opens the webcam, shows face boxes + FPS, 
 
 ## 8. Kaggle API và tải dataset
 
-### 8.1 Lấy API token (mỗi người tự làm)
-1. Đăng nhập https://www.kaggle.com → bấm ảnh đại diện → **Settings** → mục **API** → **Create New Token**. Trình duyệt sẽ tải về file `kaggle.json`.
-2. Đặt file vào đúng chỗ:
+   ### 8.1 Lấy Legacy API Credentials (mỗi người tự làm)
+   1. Đăng nhập Kaggle, mở [Settings → API](https://www.kaggle.com/settings/api). Kéo xuống phần **Legacy API Credentials** rồi chọn **Create Legacy API Key** để tải `kaggle.json`.
+   2. Đặt `kaggle.json` vào thư mục `.kaggle` trong thư mục người dùng:
 
-| Hệ điều hành | Vị trí |
-|---|---|
-| Windows | `C:\Users\<TênBạn>\.kaggle\kaggle.json` |
-| macOS / Linux | `~/.kaggle/kaggle.json`, sau đó chạy `chmod 600 ~/.kaggle/kaggle.json` |
+   | Hệ điều hành | Vị trí |
+   |---|---|
+   | Windows | `%USERPROFILE%\.kaggle\kaggle.json` (ví dụ `C:\Users\Hung\.kaggle\kaggle.json`) |
+   | macOS / Linux | `~/.kaggle/kaggle.json`, sau đó chạy `chmod 600 ~/.kaggle/kaggle.json` |
 
-3. Kiểm tra: `kaggle datasets list -s fer2013` → hiện danh sách là thành công.
+      Trên Windows, mở thư mục bằng PowerShell: `explorer "$env:USERPROFILE\.kaggle"`. Nếu thư mục chưa tồn tại, tạo bằng `New-Item -ItemType Directory -Force "$env:USERPROFILE\.kaggle"`.
 
-> 🔒 `kaggle.json` là **mật khẩu**. Không gửi qua chat, không commit (đã có trong `.gitignore`).
+   3. Kiểm tra xác thực: `kaggle datasets list -s fer2013` → hiện danh sách là thành công.
+
+   > 🔒 `kaggle.json` chứa thông tin đăng nhập bí mật. Không gửi qua chat hoặc commit vào GitHub.
 
 ### 8.2 Tải dataset
 
@@ -249,9 +274,9 @@ Sau khi tải dataset face, chạy `python scripts/inspect_face_dataset.py` đ�
 
 ```bash
 # macOS / Linux / Git Bash on Windows
-bash scripts/download_data.sh face       # downloaded by Hung (TV1)
-bash scripts/download_data.sh emotion    # downloaded by Hung (TV3)
-bash scripts/download_data.sh spoof      # downloaded by Hieu (TV2)
+bash scripts/download_data.sh face       # downloaded by Nam Hung (TV1)
+bash scripts/download_data.sh emotion    # downloaded by Tien Hung (TV3)
+bash scripts/download_data.sh spoof      # downloaded by Huu Hieu (TV2)
 ```
 
 **Ai tải gì và tải lên đâu:**

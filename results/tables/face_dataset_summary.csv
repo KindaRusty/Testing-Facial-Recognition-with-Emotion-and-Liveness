@@ -1,0 +1,7 @@
+item,identities,images_or_pairs,min_per_id,mean_per_id,max_per_id,notes
+train_data,4000,380638,15,95.2,249,64x64 RGB (2000)
+val_data,4000,8000,2,2.0,2,64x64 RGB (2000)
+test_data,4000,8000,2,2.0,2,64x64 RGB (2000)
+verification_data,-,69097,-,-,-,64x64 RGB (2000)
+verification_pairs_val.txt,-,8805,-,-,-,"labels={'0': 4490, '1': 4315}"
+verification_pairs_test.txt,-,51835,-,-,-,labels=none (unlabelled - cannot be used for AUC)

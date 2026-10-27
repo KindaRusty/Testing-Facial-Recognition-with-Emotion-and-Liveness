@@ -36,7 +36,9 @@ Team planning documents (in Vietnamese) live in [`docs/`](docs/):
 ## Quick start
 
 ```bash
-conda env create -f environment.yml && conda activate smartattend
+# First-time setup only: create the environment once. If it already exists, skip this command.
+conda env create -f environment.yml
+conda activate smartattend
 # Install PyTorch for your machine FIRST (see docs/01_SETUP_MOI_TRUONG.md, step 5), e.g. CPU-only:
 pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt && pip install -e .
@@ -46,6 +48,8 @@ python scripts/check_env.py
 pytest
 python scripts/check_webcam.py
 ```
+
+If `smartattend` already exists or setup was interrupted, do **not** create/import it again. Run `conda activate smartattend` and continue with the first unfinished step. See [the setup guide](docs/01_SETUP_MOI_TRUONG.md) for details.
 
 ## Project structure
 
