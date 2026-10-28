@@ -1,2 +1,2 @@
 model,accuracy,macro_f1,recall_disgust,parameters,ms_per_image_cpu
-mini_xception,38.51%,0.3143,62.16%,56951,2.79
+mini_xception,59.91%,0.5625,72.07%,56951,2.66

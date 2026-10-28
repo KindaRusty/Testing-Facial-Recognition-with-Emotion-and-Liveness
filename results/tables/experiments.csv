@@ -1,3 +1,4 @@
 date,member,module,run_name,backbone,loss,lr,batch_size,epochs,optimizer,augmentation,metric_name,metric_value,weights_file,notes
 2026-10-28,Hung (TV3),emotion,fer2013_mini_xception,mini_xception,weighted_ce,0.001,64,1,Adam,crop_flip_rot10_erasing,macro_f1,0.0364,weights\emotion\mini_xception_best.pth,"dry_run=True, stratified val split (seed=42)"
 2026-10-28,Hung (TV3),emotion,fer2013_mini_xception,mini_xception,weighted_ce,0.001,128,3,Adam,crop_flip_rot10_erasing,macro_f1,0.3030,weights\emotion\mini_xception_best.pth,"dry_run=False, stratified val split (seed=42)"
+2026-10-28,Hung (TV3),emotion,fer2013_mini_xception,mini_xception,weighted_ce,0.001,64,60,Adam,crop_flip_rot10_erasing,macro_f1,0.5664,weights/emotion/mini_xception_best.pth,"Kaggle GPU 60-epoch run: test_acc=59.91%, test_f1=0.5625, recall_disgust=72.07%"
