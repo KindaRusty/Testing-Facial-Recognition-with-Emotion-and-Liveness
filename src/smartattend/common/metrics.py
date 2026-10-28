@@ -14,7 +14,7 @@ def l2_normalize(x: np.ndarray, eps: float = 1e-10) -> np.ndarray:
 def cosine_similarity(a: np.ndarray, b: np.ndarray, normalized: bool = False) -> np.ndarray:
     # Higher means more similar. Works on single vectors or row-wise batches.
     if not normalized:
-        a,b = l2_normalize(a), l2normalize(b)
+        a, b = l2_normalize(a), l2_normalize(b)
     return np.sum(a * b, axis=-1)
 
 #Calculate euclid distance
