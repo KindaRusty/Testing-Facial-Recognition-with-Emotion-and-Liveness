@@ -2,10 +2,15 @@
 
 Usage (repo root):
     python -m smartattend.recognition.evaluate --weights weights/recognition/softmax_best.pth
+    python -m smartattend.recognition.evaluate --weights ... --log-experiment   # also add an AUC row
 
 Steps: embed every unique image in the pair file once -> score each pair with the
 shared similarity_score() -> ROC / AUC / EER / TPR at FPR=1% -> append rows to
 results/tables/recognition_auc.csv and save results/figures/roc_<name>.png.
+
+The weights file is a plain embedder state_dict. The settings needed to rebuild the
+model are read from the .json next to it (written by train.py); without it, the
+backbone / embedding size / input size come from configs/config.yaml.
 
 Metric views reported:
   cosine         cosine similarity (threshold = a similarity, goes to config recognition.threshold)
@@ -23,6 +28,9 @@ from __future__ import annotations
 
 import argparse
 import csv
+import datetime
+import json
+import logging
 from pathlib import Path
 
 import matplotlib
@@ -31,10 +39,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
-import yaml  # noqa: E402
 from sklearn.metrics import roc_auc_score, roc_curve  # noqa: E402
 from torch.utils.data import DataLoader  # noqa: E402
 
+from smartattend.common.config import load_config, resolve  # noqa: E402
 from smartattend.common.metrics import l2_normalize, similarity_score  # noqa: E402
 from smartattend.recognition.dataset import (  # noqa: E402
     ImageListDataset,
@@ -42,31 +50,37 @@ from smartattend.recognition.dataset import (  # noqa: E402
     index_pairs,
     read_pairs,
 )
+from smartattend.recognition.experiments import append_experiment  # noqa: E402
 from smartattend.recognition.models import EmbeddingNet  # noqa: E402
 
-# src/smartattend/recognition/evaluate.py -> parents[3] is the repository root
-REPO_ROOT = Path(__file__).resolve().parents[3]
+log = logging.getLogger("recognition.evaluate")
 CSV_FIELDS = [
     "model", "pairs_file", "n_pairs", "metric", "auc", "eer", "tpr_at_fpr1",
     "thr_eer", "thr_fpr1", "input_size", "weights",
 ]
 
 
-import json
-
-def load_embedder(weights: Path, device: torch.device) -> tuple[EmbeddingNet, int]:
+def load_embedder(weights: Path, device: torch.device, cfg_rec: dict, remove_maxpool: bool):
+    """Return (model, input_size, meta). meta is {} when no .json sits next to the weights."""
+    state = torch.load(weights, map_location=device, weights_only=True)
+    if "optimizer" in state or "model" in state:
+        raise SystemExit(
+            f"{weights.name} is a full training checkpoint. Pass the *_best.pth file "
+            "(embedder weights only), not *_last.pth."
+        )
     meta_path = weights.with_suffix(".json")
-    if not meta_path.is_file():
-        raise SystemExit(f"{meta_path} not found. Keep the .json next to the .pth.")
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    if not meta:
+        log.warning("No %s next to the weights: using backbone/embedding_dim/input_size from config.yaml "
+                    "(pass --remove-maxpool if the model was trained with it).", meta_path.name)
     model = EmbeddingNet(
-        backbone=meta["backbone"],
-        emb_dim=meta["emb_dim"],
+        backbone=meta.get("backbone", cfg_rec["backbone"]),
+        emb_dim=meta.get("emb_dim", cfg_rec["embedding_dim"]),
         pretrained=False,
-        remove_maxpool=meta["remove_maxpool"],
+        remove_maxpool=meta.get("remove_maxpool", remove_maxpool),
     )
-    model.load_state_dict(torch.load(weights, map_location=device, weights_only=True))
-    return model.to(device).eval(), int(meta["input_size"])
+    model.load_state_dict(state)
+    return model.to(device).eval(), int(meta.get("input_size", cfg_rec["input_size"])), meta
 
 
 @torch.no_grad()
@@ -108,19 +122,22 @@ def verification_metrics(labels: np.ndarray, scores: np.ndarray):
 
 
 def main() -> None:
-    with open(REPO_ROOT / "configs" / "config.yaml", encoding="utf-8") as f:
-        cfg = yaml.safe_load(f)
-    face_root = REPO_ROOT / cfg["paths"]["data_root"] / "raw" / "face_kaggle"
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    cfg = load_config()
+    face_root = Path(resolve(cfg["paths"]["data_root"])) / "raw" / "face_kaggle"
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--weights", default=str(REPO_ROOT / cfg["recognition"]["weights"]))
+    ap.add_argument("--weights", default=str(resolve(cfg["recognition"]["weights"])))
     ap.add_argument("--pairs", default=str(face_root / "verification_pairs_val.txt"))
     ap.add_argument("--data-root", default=str(face_root))
     ap.add_argument("--name", default=None, help="label in the CSV and figure file name (default: weights file stem)")
-    ap.add_argument("--results-dir", default=str(REPO_ROOT / cfg["paths"]["results_root"]))
+    ap.add_argument("--results-dir", default=str(resolve(cfg["paths"]["results_root"])))
+    ap.add_argument("--figure-name", default=None, help="ROC figure file name (default: roc_<name>.png)")
     ap.add_argument("--batch-size", type=int, default=256)
     ap.add_argument("--workers", type=int, default=2, help="use 0 on Windows for quick tests")
-    ap.add_argument("--max-pairs", type=int, default=0, help="smoke test: random subset of N pairs")
+    ap.add_argument("--remove-maxpool", action="store_true", help="only needed when there is no .json next to the weights")
+    ap.add_argument("--log-experiment", action="store_true", help="also append an auc_cosine row to experiments.csv")
+    ap.add_argument("--max-pairs", type=int, default=0, help="smoke test: random subset of N pairs (never logged)")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
@@ -128,7 +145,7 @@ def main() -> None:
     name = args.name or weights.stem
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    model, input_size = load_embedder(weights, device)
+    model, input_size, meta = load_embedder(weights, device, cfg["recognition"], args.remove_maxpool)
     pairs = read_pairs(args.pairs, args.data_root)
     if args.max_pairs and args.max_pairs < len(pairs):
         rng = np.random.default_rng(args.seed)
@@ -139,7 +156,7 @@ def main() -> None:
     if len(set(labels.tolist())) < 2:
         raise SystemExit("Need both same-person and different-person pairs to compute AUC.")
 
-    print(f"{name}: {len(pairs)} pairs, {len(unique)} unique images, input={input_size}, device={device}")
+    log.info("%s: %d pairs, %d unique images, input=%d, device=%s", name, len(pairs), len(unique), input_size, device)
     emb = embed_images(model, unique, input_size, device, args.batch_size, args.workers)
     views = score_views(emb[idx_a], emb[idx_b])
 
@@ -163,9 +180,9 @@ def main() -> None:
         }
         rows.append(row)
         ax.plot(fpr, tpr, label=f"{metric} (AUC {stats['auc']:.4f})")
-        print(
-            f"  {metric:14s} AUC {stats['auc']:.4f}  EER {stats['eer']:.4f}  "
-            f"TPR@FPR1% {stats['tpr_at_fpr1']:.4f}  thr@EER {row['thr_eer']}  thr@FPR1% {row['thr_fpr1']}"
+        log.info(
+            "  %-14s AUC %.4f  EER %.4f  TPR@FPR1%% %.4f  thr@EER %s  thr@FPR1%% %s",
+            metric, stats["auc"], stats["eer"], stats["tpr_at_fpr1"], row["thr_eer"], row["thr_fpr1"],
         )
 
     ax.plot([0, 1], [0, 1], "k--", linewidth=0.8)
@@ -174,7 +191,7 @@ def main() -> None:
     ax.set_title(f"ROC - {name}")
     ax.legend(loc="lower right")
     fig.tight_layout()
-    fig_path = results_dir / "figures" / f"roc_{name}.png"
+    fig_path = results_dir / "figures" / (args.figure_name or f"roc_{name}.png")
     fig.savefig(fig_path, dpi=150)
 
     with open(csv_path, "a", newline="", encoding="utf-8") as f:
@@ -182,7 +199,25 @@ def main() -> None:
         if new_file:
             writer.writeheader()
         writer.writerows(rows)
-    print(f"Appended {len(rows)} rows to {csv_path}\nSaved {fig_path}")
+    log.info("Appended %d rows to %s", len(rows), csv_path)
+    log.info("Saved %s", fig_path)
+
+    if args.log_experiment:
+        if args.max_pairs:
+            log.info("Not logged to experiments.csv (--max-pairs smoke test).")
+            return
+        cos = rows[0]  # "cosine" is the first view
+        append_experiment(results_dir / "tables" / "experiments.csv", {
+            "date": datetime.date.today().isoformat(), "member": "TV1", "module": "recognition",
+            "run_name": meta.get("run_name", name), "backbone": meta.get("backbone", cfg["recognition"]["backbone"]),
+            "loss": meta.get("loss", ""), "lr": meta.get("lr", ""), "batch_size": meta.get("batch_size", ""),
+            "epochs": meta.get("epochs", ""), "optimizer": meta.get("optimizer", ""),
+            "augmentation": meta.get("augmentation", ""), "metric_name": "auc_cosine",
+            "metric_value": cos["auc"], "weights_file": weights.name,
+            "notes": (f"eer={cos['eer']}; tpr@fpr1={cos['tpr_at_fpr1']}; thr_eer={cos['thr_eer']}; "
+                      f"thr_fpr1={cos['thr_fpr1']}; pairs={cos['pairs_file']}; n_pairs={cos['n_pairs']}"),
+        })
+        log.info("Logged auc_cosine to %s", results_dir / "tables" / "experiments.csv")
 
 
 if __name__ == "__main__":

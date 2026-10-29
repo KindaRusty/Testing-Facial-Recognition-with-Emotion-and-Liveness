@@ -73,6 +73,8 @@ def parse_args(cfg: dict) -> argparse.Namespace:
     p.add_argument("--subset-ids", type=int, default=0, help="smoke test: only use the first N identities")
     p.add_argument("--max-batches", type=int, default=0, help="smoke test: cap batches per epoch (train and val)")
     p.add_argument("--no-log", action="store_true", help="do not append a row to experiments.csv")
+    p.add_argument("--results-dir", default=str(resolve(cfg["paths"]["results_root"])),
+                   help="where results/tables/experiments.csv is written")
     return p.parse_args()
 
 
@@ -162,7 +164,7 @@ def main() -> None:
     last_path, best_path, log_path = (ckpt_dir / f"{run}_{s}" for s in ("last.pth", "best.pth", "log.csv"))
     meta_path = best_path.with_suffix(".json")
 
-    start_epoch, best_acc, best_test_acc = 0, 0.0, 0.0
+    start_epoch, best_acc, best_test_acc = 0, -1.0, 0.0
     if args.resume and last_path.exists():
         ck = torch.load(last_path, map_location=device, weights_only=False)
         model.load_state_dict(ck["model"])
@@ -253,7 +255,7 @@ def main() -> None:
     if args.no_log or smoke:
         log.info("Not logged to experiments.csv (smoke test or --no-log).")
         return
-    csv_path = Path(resolve(cfg["paths"]["results_root"])) / "tables" / "experiments.csv"
+    csv_path = Path(args.results_dir) / "tables" / "experiments.csv"
     append_experiment(csv_path, {
         "date": datetime.date.today().isoformat(), "member": "TV1", "module": "recognition",
         "run_name": run, "backbone": args.backbone, "loss": "ce", "lr": args.lr,
