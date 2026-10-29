@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QImage, QPixmap
+from PyQt5.QtCore import QRect, Qt
+from PyQt5.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -22,10 +22,14 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .pipeline import FaceResult
 from .video_thread import ProcessFn, VideoThread
 
 BUTTON_NAMES = ("Register", "History", "Dashboard", "Export report", "Settings")
 PANEL_WIDTH = 280
+# Box colour per FaceResult.status (section 4.3): green employee, yellow unknown, red SPOOF
+BOX_COLOURS = {"known": QColor(76, 175, 80), "unknown": QColor(255, 193, 7), "spoof": QColor(244, 67, 54)}
+CAPTION_HEIGHT = 20
 
 
 class MainWindow(QMainWindow):
@@ -100,13 +104,42 @@ class MainWindow(QMainWindow):
     def start(self) -> None:
         self.video_thread.start()
 
-    def on_frame(self, image: QImage, results: list, fps: float) -> None:
-        # Face boxes and the right-hand panel are filled from `results` once pipeline.py exists
+    def on_frame(self, image: QImage, results: list[FaceResult], fps: float) -> None:
+        if results:
+            _draw_faces(image, results)  # boxes are in frame pixels, so draw before scaling
+            self._update_panel(results[0])  # detector sorts by confidence: show the most confident face
+        else:
+            self._clear_panel()
+        # Registration-flow timing (unknown for >= 2 s) comes with the tracker; for now show it at once
+        self.banner.setVisible(any(r.status == "unknown" for r in results))
+
         pixmap = QPixmap.fromImage(image).scaled(
             self.video_label.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
         )
         self.video_label.setPixmap(pixmap)
         self.fps_label.setText(f"FPS {fps:.1f}")
+
+    def _update_panel(self, face: FaceResult) -> None:
+        live = face.liveness
+        self.liveness_label.setText(f"Liveness: {'REAL' if live.is_real else 'SPOOF'} ({live.score:.2f})")
+        if face.status == "spoof":
+            self.name_label.setText("SPOOF - not recognised")
+            self.id_label.setText("")
+            self.emotion_label.setText("Emotion: --")
+            return
+        self.name_label.setText(face.name)
+        self.id_label.setText(f"ID: {face.employee_id}  ({face.match_score:.2f})" if face.status == "known" else "")
+        if face.emotion is None:
+            self.emotion_label.setText("Emotion: --")
+        else:
+            prob = float(face.emotion.probs.max())
+            self.emotion_label.setText(f"Emotion: {face.emotion.label} ({prob:.2f})")
+
+    def _clear_panel(self) -> None:
+        self.name_label.setText("No face")
+        self.id_label.setText("")
+        self.liveness_label.setText("Liveness: --")
+        self.emotion_label.setText("Emotion: --")
 
     def on_error(self, message: str) -> None:
         self.video_label.setText(message)
@@ -118,6 +151,31 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         self.video_thread.stop()
         super().closeEvent(event)
+
+
+def _caption(face: FaceResult) -> str:
+    if face.status == "spoof":
+        return "SPOOF"
+    emotion = f" | {face.emotion.label}" if face.emotion is not None else ""
+    return f"{face.name} | REAL{emotion}"
+
+
+def _draw_faces(image: QImage, results: list[FaceResult]) -> None:
+    """Draw a coloured box and a caption bar for each face, in place on `image`."""
+    painter = QPainter(image)
+    try:
+        for face in results:
+            colour = BOX_COLOURS[face.status]
+            x, y, w, h = face.box
+            painter.setPen(QPen(colour, 3))
+            painter.drawRect(x, y, w, h)
+            # Caption above the box, or inside it when the face touches the top edge
+            bar = QRect(x, y - CAPTION_HEIGHT if y >= CAPTION_HEIGHT else y, max(w, 160), CAPTION_HEIGHT)
+            painter.fillRect(bar, colour)
+            painter.setPen(Qt.black)
+            painter.drawText(bar.adjusted(4, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, _caption(face))
+    finally:
+        painter.end()
 
 
 def _separator() -> QFrame:
