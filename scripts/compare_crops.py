@@ -3,7 +3,7 @@
 Run:  python scripts/compare_crops.py            (add --camera 1 if needed)
 Keys: SPACE = save the current aligned crop,  Q = finish (also stops after 10 crops)
 
-Saves results/figures/crop_compare.png with three rows:
+Saves results/figures/crop_comparison.png with three rows:
   1. your aligned webcam crops (112x112, what the detector returns)
   2. the same crops as the model will see them (shrunk to 64x64, shown enlarged)
   3. random training images from the face dataset (64x64, shown enlarged)
@@ -98,7 +98,7 @@ def main() -> None:
         np.hstack(dataset_images(len(crops), size)),
     ]
     sheet = cv2.cvtColor(np.vstack(rows), cv2.COLOR_RGB2BGR)
-    out = Path(resolve(CFG["paths"]["results_root"])) / "figures" / "crop_compare.png"
+    out = Path(resolve(CFG["paths"]["results_root"])) / "figures" / "crop_comparison.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(out), sheet)
     print(f"Saved {out}")

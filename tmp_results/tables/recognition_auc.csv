@@ -1,4 +1,0 @@
-model,pairs_file,n_pairs,metric,auc,eer,tpr_at_fpr1,thr_eer,thr_fpr1,input_size,weights
-smoke,verification_pairs_val.txt,500,cosine,0.49343,0.498,0.01976,0.91217,0.99448,64,softmax_best.pth
-smoke,verification_pairs_val.txt,500,euclidean,0.49343,0.498,0.01976,0.41911,0.10508,64,softmax_best.pth
-smoke,verification_pairs_val.txt,500,euclidean_raw,0.51268,0.49,0.02372,10.76484,3.01474,64,softmax_best.pth
