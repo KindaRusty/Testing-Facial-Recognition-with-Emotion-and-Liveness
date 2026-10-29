@@ -13,3 +13,5 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Import this checkout's src/ first, even if `pip install -e .` was run from another clone
+pythonpath = ["src"]
