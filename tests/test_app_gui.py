@@ -12,7 +12,10 @@ from PyQt5.QtWidgets import QApplication  # noqa: E402
 
 from smartattend.app import video_thread  # noqa: E402
 from smartattend.app.main_window import BUTTON_NAMES, MainWindow  # noqa: E402
+from smartattend.app.pipeline import UNKNOWN, FaceResult  # noqa: E402
 from smartattend.common.config import load_config  # noqa: E402
+from smartattend.common.dummy import DummyEmotion  # noqa: E402
+from smartattend.common.interfaces import LivenessResult  # noqa: E402
 
 
 class FakeCapture:
@@ -96,4 +99,33 @@ def test_main_window_layout_and_frame_update(app):
 
     window.on_error("Cannot open camera 0.")
     assert window.video_label.text() == "Cannot open camera 0."
+    window.close()
+
+
+def test_main_window_draws_pipeline_results(app):
+    window = MainWindow(load_config())
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    image = video_thread.bgr_to_qimage(frame)
+    unknown = FaceResult(
+        box=(100, 100, 120, 120),
+        det_score=0.95,
+        liveness=LivenessResult(is_real=True, score=0.99),
+        name=UNKNOWN,
+        emotion=DummyEmotion().predict(frame),
+    )
+    window.on_frame(image, [unknown], 10.0)
+    assert window.name_label.text() == UNKNOWN
+    assert window.liveness_label.text() == "Liveness: REAL (0.99)"
+    assert window.emotion_label.text() == "Emotion: neutral (1.00)"
+    assert not window.banner.isHidden()
+    edge = image.pixelColor(100, 160)  # left edge of the box is drawn in the "unknown" colour
+    assert (edge.red(), edge.green(), edge.blue()) == (255, 193, 7)
+
+    spoof = FaceResult(box=(100, 100, 120, 120), det_score=0.95, liveness=LivenessResult(False, 0.1))
+    window.on_frame(video_thread.bgr_to_qimage(frame), [spoof], 10.0)
+    assert window.name_label.text() == "SPOOF - not recognised"
+    assert window.banner.isHidden()
+
+    window.on_frame(video_thread.bgr_to_qimage(frame), [], 10.0)
+    assert window.name_label.text() == "No face"
     window.close()
