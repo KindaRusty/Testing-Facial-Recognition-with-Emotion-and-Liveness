@@ -117,6 +117,11 @@ def main() -> None:
     ap.add_argument("--pairs", default=str(face_root / "verification_pairs_val.txt"))
     ap.add_argument("--data-root", default=str(face_root))
     ap.add_argument("--name", default=None, help="label in the CSV and figure file name (default: weights file stem)")
+    ap.add_argument(
+        "--figure-name",
+        default="roc_recognition.png",
+        help="ROC plot filename (default: roc_recognition.png)",
+    )
     ap.add_argument("--results-dir", default=str(REPO_ROOT / cfg["paths"]["results_root"]))
     ap.add_argument("--batch-size", type=int, default=256)
     ap.add_argument("--workers", type=int, default=2, help="use 0 on Windows for quick tests")
@@ -174,7 +179,7 @@ def main() -> None:
     ax.set_title(f"ROC - {name}")
     ax.legend(loc="lower right")
     fig.tight_layout()
-    fig_path = results_dir / "figures" / f"roc_{name}.png"
+    fig_path = results_dir / "figures" / args.figure_name
     fig.savefig(fig_path, dpi=150)
 
     with open(csv_path, "a", newline="", encoding="utf-8") as f:

@@ -121,6 +121,7 @@ def main() -> None:
         train_ds = subset_by_class(train_base, args.subset_ids)
         val_ds = subset_by_class(val_base, args.subset_ids)
         test_ds = subset_by_class(test_base, args.subset_ids)
+        num_classes = min(args.subset_ids, num_classes)
 
     loader_kw = dict(
         num_workers=args.workers,

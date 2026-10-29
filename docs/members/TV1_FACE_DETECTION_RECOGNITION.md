@@ -181,6 +181,7 @@ Input: verification_pairs_val.txt  (image1, image2, label)
 3. sklearn.metrics.roc_curve / roc_auc_score
 4. EER = point where FPR = 1 − TPR;  TPR @ FPR = 1%
 5. Output: results/tables/recognition_auc.csv  +  results/figures/roc_recognition.png
+   (use `--figure-name roc_<model>.png` to retain separate plots for later models)
 ```
 
 | Loss | Metric | AUC | EER | TPR@FPR=1% | Acc val (nếu có) |
