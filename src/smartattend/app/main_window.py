@@ -68,6 +68,7 @@ class MainWindow(QMainWindow):
         self.cfg = cfg
         # The gallery comes with the Pipeline; a bare process function (tests) has none
         self.gallery = getattr(process_frame, "gallery", None)
+        self.attendance_db = getattr(process_frame, "attendance_db", None)
         self.registration = RegistrationSettings.from_config(cfg)
         self.clock: Callable[[], float] = time.monotonic  # replaced in tests
         self._unknown_timer = DwellTimer(float(cfg["app"]["unknown_banner_seconds"]))
@@ -82,6 +83,7 @@ class MainWindow(QMainWindow):
         self.video_thread.registration_progress.connect(self._on_registration_progress)
         self.video_thread.registration_done.connect(self._on_registration_done)
         self.video_thread.registration_failed.connect(self._on_registration_failed)
+        self.refresh_today()
 
     def _build_ui(self) -> None:
         self.video_label = QLabel("Starting camera...")
@@ -152,6 +154,8 @@ class MainWindow(QMainWindow):
             self._update_panel(results[0])  # detector sorts by confidence: show the most confident face
         else:
             self._clear_panel()
+        if any(r.new_checkin for r in results):
+            self.refresh_today()
         # Banner only after an unmatched REAL face has stayed >= unknown_banner_seconds (section 4.4),
         # and not while the registration dialog is already open
         unknown_ready = self._unknown_timer.update(any(r.status == "unknown" for r in results), self.clock())
@@ -170,7 +174,12 @@ class MainWindow(QMainWindow):
             self.name_label.setText("SPOOF - not recognised")
             self.id_label.setText("")
             self.emotion_label.setText("Emotion: --")
+            self.status_label.setText("")
             return
+        if face.checked_in_at is not None:
+            self.status_label.setText(f"\u2705 Checked in at {face.checked_in_at:%H:%M}")
+        else:
+            self.status_label.setText("")
         self.name_label.setText(face.name)
         self.id_label.setText(f"ID: {face.employee_id}  ({face.match_score:.2f})" if face.status == "known" else "")
         if face.emotion is None:
@@ -184,6 +193,19 @@ class MainWindow(QMainWindow):
         self.id_label.setText("")
         self.liveness_label.setText("Liveness: --")
         self.emotion_label.setText("Emotion: --")
+        self.status_label.setText("")
+
+    def refresh_today(self) -> None:
+        """Reload today's check-ins (newest first) from the attendance database."""
+        if self.attendance_db is None:
+            return
+        rows = self.attendance_db.today_list()
+        name_of = getattr(self.gallery, "name_of", None)
+        self.today_list.clear()
+        for ts, employee_id in rows:
+            name = (name_of(employee_id) if name_of else None) or employee_id
+            self.today_list.addItem(f"{ts:%H:%M}  {name}")
+        self.today_label.setText(f"Today ({len(rows)}):")
 
     def on_error(self, message: str) -> None:
         self.video_label.setText(message)

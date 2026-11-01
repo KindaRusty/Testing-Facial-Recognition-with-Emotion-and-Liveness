@@ -3,6 +3,8 @@
 No Qt import here, so the pipeline is unit-testable without a window or a camera.
 VideoThread calls `pipeline(frame_idx, frame_bgr)` and emits the returned list to the GUI.
 Order and SPOOF early stop: docs/members/TV4_LEADER_INTEGRATION.md section 4.1.
+Each face gets a track_id from the IoU tracker; the emotion cache and the attendance
+decision (section 4.5) are kept per track, then check-ins go to AttendanceDB.
 """
 
 from __future__ import annotations
@@ -11,7 +13,8 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from datetime import datetime
+from typing import Any, Callable
 
 import numpy as np
 
@@ -24,7 +27,12 @@ from smartattend.common.interfaces import (
     LivenessChecker,
     LivenessResult,
 )
+from smartattend.common.config import resolve
 from smartattend.common.metrics import l2_normalize, similarity_score
+
+from .attendance import AttendanceDecider
+from .attendance_db import AttendanceDB
+from .tracker import IoUTracker
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +54,9 @@ class FaceResult:
     # without running the models again. `embedding` is None for SPOOF faces (recognition is skipped).
     face: np.ndarray | None = field(default=None, repr=False, compare=False)
     embedding: np.ndarray | None = field(default=None, repr=False, compare=False)
+    track_id: int | None = None  # same person across frames (IoU tracker)
+    checked_in_at: datetime | None = None  # this employee's check-in, while inside the cooldown
+    new_checkin: bool = False  # True only on the frame a check-in was logged for this track
 
     @property
     def status(self) -> str:
@@ -134,6 +145,10 @@ class Pipeline:
         emotion: EmotionClassifier,
         gallery: InMemoryGallery,
         emotion_every_n: int = 3,
+        tracker: IoUTracker | None = None,
+        attendance: AttendanceDecider | None = None,
+        attendance_db: AttendanceDB | None = None,
+        clock: Callable[[], datetime] = datetime.now,
     ):
         self.detector = detector
         self.liveness = liveness
@@ -141,9 +156,14 @@ class Pipeline:
         self.emotion = emotion
         self.gallery = gallery
         self.emotion_every_n = max(1, emotion_every_n)
-        # Last emotion per face slot, reused on frames where emotion is skipped.
-        # Keyed by detection order for now; the face tracker (issue #48) will key it by track id.
+        self.tracker = tracker or IoUTracker()
+        self.attendance = attendance  # None: no attendance decisions (e.g. pure pipeline tests)
+        self.attendance_db = attendance_db
+        self.clock = clock
+        # Last emotion per track, reused on frames where emotion is skipped
         self._emotion_cache: dict[int, EmotionResult] = {}
+        # Problems found while loading models, shown in the GUI (filled by build_pipeline)
+        self.warnings: list[str] = []
         # Milliseconds spent in each stage on the last frame, for FPS tuning (TV4 plan section 4.7)
         self.timings: dict[str, float] = {}
 
@@ -154,16 +174,25 @@ class Pipeline:
         faces = self.detector.detect(frame_bgr)
         timings["detection"] = _ms_since(t)
 
+        track_ids = self.tracker.update([det.box for det in faces])
+        for track_id in self.tracker.removed:  # faces that left: a newcomer must not inherit their state
+            self._emotion_cache.pop(track_id, None)
+            if self.attendance is not None:
+                self.attendance.forget(track_id)
+
+        now = self.clock()
         run_emotion = frame_idx % self.emotion_every_n == 0
         results: list[FaceResult] = []
-        for slot, det in enumerate(faces):
+        for track_id, det in zip(track_ids, faces):
             t = time.perf_counter()
             live = self.liveness.check(det.face)
             timings["liveness"] += _ms_since(t)
             if not live.is_real:
-                # SPOOF stops here: never recognised, never logged
-                self._emotion_cache.pop(slot, None)
-                results.append(FaceResult(det.box, det.score, live, face=det.face))
+                # SPOOF stops here: never recognised, never logged; it also resets the REAL streak
+                self._emotion_cache.pop(track_id, None)
+                if self.attendance is not None:
+                    self.attendance.update(track_id, False, None, now)
+                results.append(FaceResult(det.box, det.score, live, face=det.face, track_id=track_id))
                 continue
 
             t = time.perf_counter()
@@ -172,34 +201,52 @@ class Pipeline:
             timings["recognition"] += _ms_since(t)
 
             t = time.perf_counter()
-            if run_emotion or slot not in self._emotion_cache:
-                self._emotion_cache[slot] = self.emotion.predict(det.face)
+            if run_emotion or track_id not in self._emotion_cache:
+                self._emotion_cache[track_id] = self.emotion.predict(det.face)
             timings["emotion"] += _ms_since(t)
 
-            results.append(
-                FaceResult(
-                    box=det.box,
-                    det_score=det.score,
-                    liveness=live,
-                    name=name or UNKNOWN,
-                    employee_id=employee_id,
-                    match_score=match_score,
-                    emotion=self._emotion_cache[slot],
-                    face=det.face,
-                    embedding=embedding,
-                )
+            result = FaceResult(
+                box=det.box,
+                det_score=det.score,
+                liveness=live,
+                name=name or UNKNOWN,
+                employee_id=employee_id,
+                match_score=match_score,
+                emotion=self._emotion_cache[track_id],
+                face=det.face,
+                embedding=embedding,
+                track_id=track_id,
             )
+            self._decide_attendance(result, now)
+            results.append(result)
 
-        # Forget slots of faces that left the frame so a newcomer does not inherit their emotion
-        for slot in [s for s in self._emotion_cache if s >= len(faces)]:
-            del self._emotion_cache[slot]
         self.timings = timings
         return results
+
+    def _decide_attendance(self, result: FaceResult, now: datetime) -> None:
+        if self.attendance is None:
+            return
+        logged = self.attendance.update(result.track_id, True, result.employee_id, now)
+        if logged is not None:
+            if self.attendance_db is not None:
+                # The vote winner can differ from this frame's match: only keep the score if it is theirs
+                self.attendance_db.log_attendance(
+                    logged,
+                    match_score=result.match_score if logged == result.employee_id else None,
+                    liveness_score=result.liveness.score,
+                    emotion=result.emotion.label if result.emotion is not None else None,
+                    timestamp=now,
+                )
+            logger.info("Check-in: %s at %s", logged, now.strftime("%H:%M:%S"))
+            result.new_checkin = True
+        result.checked_in_at = self.attendance.checked_in_at(result.employee_id, now)
 
     def close(self) -> None:
         close = getattr(self.detector, "close", None)
         if close is not None:
             close()
+        if self.attendance_db is not None:
+            self.attendance_db.close()
 
 
 def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
@@ -212,8 +259,9 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
     # Imported here so the pipeline module (and its tests) do not need mediapipe installed
     from smartattend.detection.mediapipe_detector import MediaPipeFaceDetector
 
-    rec = cfg["recognition"]
+    rec, app = cfg["recognition"], cfg["app"]
     logger.info("Building pipeline with dummy liveness / recognition / emotion models")
+    attendance_db = AttendanceDB(resolve(cfg["paths"]["database"]))
     return Pipeline(
         detector=MediaPipeFaceDetector.from_config(cfg),
         liveness=DummyLiveness(),
@@ -221,6 +269,9 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
         emotion=DummyEmotion(),
         gallery=InMemoryGallery(rec["metric"], rec["threshold"]),
         emotion_every_n=cfg["emotion"]["every_n_frames"],
+        tracker=IoUTracker(app["tracker_iou_threshold"], app["tracker_max_missed"]),
+        attendance=AttendanceDecider.from_config(cfg, last_checkin=attendance_db.last_checkin),
+        attendance_db=attendance_db,
     )
 
 

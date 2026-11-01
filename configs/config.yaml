@@ -42,6 +42,10 @@ app:                  # Member 4 - pipeline integration + GUI
   use_dummy_models: true            # true in weeks 1-2; set to false once real weights exist
   attendance_cooldown_minutes: 30   # do not log the same person twice within this window
   live_frames_required: 8           # face must be REAL for N consecutive frames before logging attendance
+  attendance_vote_window: 8         # identity vote over the last N frames of the same track ...
+  attendance_votes_required: 5      # ... the same employee must win at least this many of them
+  tracker_iou_threshold: 0.3        # min box overlap (IoU) for a face to keep its track id between frames
+  tracker_max_missed: 5             # a track survives this many frames without a detection
   registration_samples: 8           # number of captures taken when registering a new person
   registration_min_det_score: 0.8   # keep a registration photo only if the detector score is >= this
   registration_min_sharpness: 80    # ... and the Laplacian variance of the face crop is > this (lower = blurry)

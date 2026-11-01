@@ -129,3 +129,38 @@ def test_main_window_draws_pipeline_results(app):
     window.on_frame(video_thread.bgr_to_qimage(frame), [], 10.0)
     assert window.name_label.text() == "No face"
     window.close()
+
+
+def test_main_window_shows_checkin_and_today_list(app):
+    from datetime import datetime
+
+    from smartattend.app.attendance_db import AttendanceDB
+    from smartattend.app.pipeline import InMemoryGallery
+    from smartattend.common.dummy import DummyEmbedder
+
+    class FakePipeline:
+        def __init__(self):
+            self.gallery = InMemoryGallery()
+            self.attendance_db = AttendanceDB()
+
+        def __call__(self, frame_idx, frame):
+            return []
+
+    pipeline = FakePipeline()
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    pipeline.gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(frame[:112, :112])])
+    window = MainWindow(load_config(), pipeline)
+    assert window.today_label.text() == "Today (0):"
+
+    now = datetime.now().replace(microsecond=0)
+    pipeline.attendance_db.log_attendance("EMP001", timestamp=now)  # what the pipeline does on a check-in
+    known = FaceResult(
+        box=(100, 100, 120, 120), det_score=0.95, liveness=LivenessResult(True, 0.97), name="John Smith",
+        employee_id="EMP001", match_score=0.9, emotion=DummyEmotion().predict(frame), track_id=1,
+        checked_in_at=now, new_checkin=True,
+    )
+    window.on_frame(video_thread.bgr_to_qimage(frame), [known], 10.0)
+    assert window.status_label.text() == f"✅ Checked in at {now:%H:%M}"
+    assert window.today_label.text() == "Today (1):"
+    assert window.today_list.item(0).text() == f"{now:%H:%M}  John Smith"
+    window.close()
