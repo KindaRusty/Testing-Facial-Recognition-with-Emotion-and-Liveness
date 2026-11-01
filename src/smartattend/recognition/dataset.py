@@ -14,12 +14,14 @@ them in - never hard-code them in this file.
 from __future__ import annotations
 
 import random
+from collections import defaultdict
 from pathlib import Path
+from typing import Iterator, Sequence
 
 import numpy as np
 import torch
 from PIL import Image
-from torch.utils.data import Dataset
+from torch.utils.data import Dataset, Sampler
 from torchvision import transforms as T
 from torchvision.datasets import ImageFolder
 
@@ -81,6 +83,59 @@ def check_same_classes(train_ds: ImageFolder, other_ds: ImageFolder) -> None:
     """Class indices must mean the same identity in train and val/test."""
     if train_ds.classes != other_ds.classes:
         raise ValueError("Train and eval datasets have different identity folders")
+
+
+# --------------------------------------------------------------------------- #
+# P x K batches for triplet training
+# --------------------------------------------------------------------------- #
+class PKSampler(Sampler[list[int]]):
+    """Yield batches containing P identities and K images per identity.
+
+    Identities with fewer than K images are sampled with replacement. Pass this
+    as ``batch_sampler`` to a DataLoader, not as its ``sampler``.
+    """
+
+    def __init__(
+        self,
+        targets: Sequence[int],
+        p: int = 32,
+        k: int = 4,
+        batches_per_epoch: int = 0,
+        seed: int = 42,
+    ):
+        if p < 2:
+            raise ValueError(f"p must be at least 2, got {p}")
+        if k < 2:
+            raise ValueError(f"k must be at least 2, got {k}")
+        if batches_per_epoch < 0:
+            raise ValueError(f"batches_per_epoch must be non-negative, got {batches_per_epoch}")
+
+        by_class: dict[int, list[int]] = defaultdict(list)
+        for position, label in enumerate(targets):
+            by_class[label].append(position)
+        if len(by_class) < 2:
+            raise ValueError("targets must contain at least two identities")
+
+        self.by_class = dict(by_class)
+        self.classes = list(self.by_class)
+        self.p = min(p, len(self.classes))
+        self.k = k
+        self.n_batches = batches_per_epoch or max(len(targets) // (self.p * k), 1)
+        self.rng = random.Random(seed)
+
+    def __len__(self) -> int:
+        return self.n_batches
+
+    def __iter__(self) -> Iterator[list[int]]:
+        for _ in range(self.n_batches):
+            batch = []
+            for identity in self.rng.sample(self.classes, self.p):
+                images = self.by_class[identity]
+                if len(images) >= self.k:
+                    batch.extend(self.rng.sample(images, self.k))
+                else:
+                    batch.extend(self.rng.choices(images, k=self.k))
+            yield batch
 
 
 # --------------------------------------------------------------------------- #
