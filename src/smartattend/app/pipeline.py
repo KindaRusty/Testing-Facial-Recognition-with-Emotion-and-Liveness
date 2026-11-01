@@ -18,7 +18,6 @@ from typing import Any, Callable
 
 import numpy as np
 
-from smartattend.common.dummy import DummyEmbedder, DummyEmotion, DummyLiveness
 from smartattend.common.interfaces import (
     EmotionClassifier,
     EmotionResult,
@@ -250,29 +249,28 @@ class Pipeline:
 
 
 def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
-    """Build the pipeline from config.yaml. Weeks 1-2: real detector + dummy models."""
-    if not cfg["app"]["use_dummy_models"]:
-        raise NotImplementedError(
-            "Loading real weights is the model loader's job (issue #51); "
-            "set app.use_dummy_models: true until then."
-        )
-    # Imported here so the pipeline module (and its tests) do not need mediapipe installed
+    """Build the pipeline from config.yaml: real detector + real or dummy models (models_loader)."""
+    # Imported here so the pipeline module (and its tests) need neither mediapipe nor torch
     from smartattend.detection.mediapipe_detector import MediaPipeFaceDetector
 
+    from .models_loader import load_models
+
     rec, app = cfg["recognition"], cfg["app"]
-    logger.info("Building pipeline with dummy liveness / recognition / emotion models")
+    models = load_models(cfg)
     attendance_db = AttendanceDB(resolve(cfg["paths"]["database"]))
-    return Pipeline(
+    pipeline = Pipeline(
         detector=MediaPipeFaceDetector.from_config(cfg),
-        liveness=DummyLiveness(),
-        embedder=DummyEmbedder(),
-        emotion=DummyEmotion(),
+        liveness=models.liveness,
+        embedder=models.embedder,
+        emotion=models.emotion,
         gallery=InMemoryGallery(rec["metric"], rec["threshold"]),
         emotion_every_n=cfg["emotion"]["every_n_frames"],
         tracker=IoUTracker(app["tracker_iou_threshold"], app["tracker_max_missed"]),
         attendance=AttendanceDecider.from_config(cfg, last_checkin=attendance_db.last_checkin),
         attendance_db=attendance_db,
     )
+    pipeline.warnings = models.warnings
+    return pipeline
 
 
 def _ms_since(start: float) -> float:

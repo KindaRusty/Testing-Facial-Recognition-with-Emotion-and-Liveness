@@ -164,3 +164,18 @@ def test_main_window_shows_checkin_and_today_list(app):
     assert window.today_label.text() == "Today (1):"
     assert window.today_list.item(0).text() == f"{now:%H:%M}  John Smith"
     window.close()
+
+
+def test_main_window_shows_model_loader_warnings(app):
+    class WarnedPipeline:
+        warnings = ["Liveness: weights not found (weights/liveness/mobilenetv3_best.pth) - using the DUMMY model"]
+
+        def __call__(self, frame_idx, frame):
+            return []
+
+    window = MainWindow(load_config(), WarnedPipeline())
+    assert not window.model_warning.isHidden()
+    assert "Liveness" in window.model_warning.text()
+    window.close()
+
+    assert MainWindow(load_config()).model_warning.isHidden()  # no warnings, no bar

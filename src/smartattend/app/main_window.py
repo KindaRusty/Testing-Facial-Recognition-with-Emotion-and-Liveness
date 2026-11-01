@@ -84,6 +84,7 @@ class MainWindow(QMainWindow):
         self.video_thread.registration_done.connect(self._on_registration_done)
         self.video_thread.registration_failed.connect(self._on_registration_failed)
         self.refresh_today()
+        self.show_model_warnings(getattr(process_frame, "warnings", []))
 
     def _build_ui(self) -> None:
         self.video_label = QLabel("Starting camera...")
@@ -96,6 +97,12 @@ class MainWindow(QMainWindow):
         top = QHBoxLayout()
         top.addWidget(self.video_label, stretch=1)
         top.addWidget(self._build_panel())
+
+        # Model-loading problems (e.g. a module running on its dummy), visible for the whole session
+        self.model_warning = QLabel("")
+        self.model_warning.setWordWrap(True)
+        self.model_warning.setStyleSheet("background-color: #ffcdd2; color: #b71c1c; padding: 6px;")
+        self.model_warning.hide()
 
         self.banner = QLabel("Unknown person - click [Register]")
         self.banner.setStyleSheet("background-color: #ffd54f; padding: 6px; font-weight: bold;")
@@ -116,6 +123,7 @@ class MainWindow(QMainWindow):
         bottom.addWidget(self.fps_label)
 
         root = QVBoxLayout()
+        root.addWidget(self.model_warning)
         root.addLayout(top, stretch=1)
         root.addWidget(self.banner)
         root.addLayout(bottom)
@@ -194,6 +202,10 @@ class MainWindow(QMainWindow):
         self.liveness_label.setText("Liveness: --")
         self.emotion_label.setText("Emotion: --")
         self.status_label.setText("")
+
+    def show_model_warnings(self, warnings: list[str]) -> None:
+        self.model_warning.setText("\n".join(f"\u26a0 {w}" for w in warnings))
+        self.model_warning.setVisible(bool(warnings))
 
     def refresh_today(self) -> None:
         """Reload today's check-ins (newest first) from the attendance database."""
