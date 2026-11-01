@@ -102,6 +102,7 @@ def main() -> None:
     parser.add_argument("--test_dir", type=Path, default=REPO_ROOT / "data" / "raw" / "emotion_fer2013" / "test")
     parser.add_argument("--model", type=str, default="mini_xception")
     parser.add_argument("--batch_size", type=int, default=64)
+    parser.add_argument("--img_size", type=int, default=None, help="Input image size (default: 96 for resnet18, 48 for mini_xception)")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--out_fig", type=Path, default=None)
     parser.add_argument("--out_table", type=Path, default=REPO_ROOT / "results" / "tables" / "emotion_results.csv")
@@ -109,6 +110,7 @@ def main() -> None:
 
     device = torch.device(args.device)
     labels = list(EMOTION_LABELS)
+    img_size = args.img_size if args.img_size is not None else (96 if "resnet" in args.model.lower() else 48)
 
     if not args.weights.is_file():
         raise FileNotFoundError(f"Checkpoint not found at: {args.weights}")
@@ -119,7 +121,8 @@ def main() -> None:
 
     print(f"=== Evaluating {args.model.upper()} on FER-2013 Test Set ===")
     print(f"Weights: {args.weights.relative_to(REPO_ROOT)}")
-    print(f"Test Directory: {args.test_dir.relative_to(REPO_ROOT)}\n")
+    print(f"Test Directory: {args.test_dir.relative_to(REPO_ROOT)}")
+    print(f"Image Resolution: {img_size}x{img_size}\n")
 
     # 1. Build & Load Model
     model = get_emotion_model(args.model, num_classes=len(labels))
@@ -131,7 +134,7 @@ def main() -> None:
     param_count = sum(p.numel() for p in model.parameters())
 
     # 2. Load Test Data
-    eval_transform = get_emotion_transforms(split="val", img_size=48)
+    eval_transform = get_emotion_transforms(split="val", img_size=img_size)
     test_dataset = FER2013Dataset(args.test_dir, transform=eval_transform, remap_to_canonical=True)
     test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=0)
 
