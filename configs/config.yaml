@@ -14,14 +14,14 @@ face:                 # Member 1 - detection/alignment
   min_confidence: 0.6
 
 recognition:          # Member 1 - embedding, face database, matching
-  model: arcface      # softmax | triplet | arcface - pick the one with the best AUC
+  model: softmax      # softmax | triplet | arcface - pick the one with the best AUC
   backbone: resnet18
   embedding_dim: 512
   input_size: 64      # set to the dataset's native resolution after scripts/inspect_face_dataset.py;
                       # the 64x64 detector crop is resized to this inside inference
-  weights: weights/recognition/arcface_best.pth
+  weights: weights/recognition/Hung/softmax_best.pth   # AUC 0.951 on verification_pairs_val (results/tables/TV1/recognition_auc.csv)
   metric: cosine      # cosine | euclidean
-  threshold: 0.45     # PLACEHOLDER - update from the ROC curve (results/tables/recognition_auc.csv)
+  threshold: 0.28     # cosine at FPR=1% on verification_pairs_val (thr_fpr1); re-tune with the webcam test (#22)
 
 liveness:             # Member 2 - liveness detection
   backbone: mobilenetv3_small_100
@@ -31,9 +31,9 @@ liveness:             # Member 2 - liveness detection
   smooth_window: 10   # average the score over the last N frames
 
 emotion:              # Member 3 - emotion recognition
-  backbone: resnet18
+  backbone: mini_xception   # mini_xception | resnet18 (test acc 59.91%, results/tables/emotion_results.csv)
   input_size: 48      # FER-2013 native size is 48x48 grayscale; ResNet-18 upsamples to 96 inside inference
-  weights: weights/emotion/resnet18_best.pth
+  weights: weights/emotion/mini_xception_best.pth   # full checkpoint: load ckpt["model_state_dict"]
   labels: [angry, disgust, fear, happy, sad, surprise, neutral]
   every_n_frames: 3   # run emotion only every 3rd frame to keep FPS up
 
