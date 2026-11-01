@@ -117,7 +117,7 @@ def test_main_window_draws_pipeline_results(app):
     assert window.name_label.text() == UNKNOWN
     assert window.liveness_label.text() == "Liveness: REAL (0.99)"
     assert window.emotion_label.text() == "Emotion: neutral (1.00)"
-    assert not window.banner.isHidden()
+    assert window.banner.isHidden()  # banner waits for unknown_banner_seconds (tests/test_registration.py)
     edge = image.pixelColor(100, 160)  # left edge of the box is drawn in the "unknown" colour
     assert (edge.red(), edge.green(), edge.blue()) == (255, 193, 7)
 

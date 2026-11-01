@@ -43,4 +43,9 @@ app:                  # Member 4 - pipeline integration + GUI
   attendance_cooldown_minutes: 30   # do not log the same person twice within this window
   live_frames_required: 8           # face must be REAL for N consecutive frames before logging attendance
   registration_samples: 8           # number of captures taken when registering a new person
+  registration_min_det_score: 0.8   # keep a registration photo only if the detector score is >= this
+  registration_min_sharpness: 80    # ... and the Laplacian variance of the face crop is > this (lower = blurry)
+  registration_capture_seconds: 3   # spread the photos over this many seconds (small head turns)
+  registration_timeout_seconds: 20  # give up if not enough good photos arrive within this time
+  unknown_banner_seconds: 2         # show the "Unknown person" banner after an unmatched REAL face stays this long
   unknown_alert_count: 3            # unknown visitor seen >= N times -> raise an alert (Member 4 innovation)
