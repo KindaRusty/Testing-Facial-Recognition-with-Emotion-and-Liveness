@@ -1,3 +1,4 @@
+# requirements.txt for SmartAttend project
 # LOCAL environment (laptops): run the real-time app, quick training runs, evaluation.
 # Python 3.11 (recommended). Install PyTorch FIRST and separately - see docs/01_SETUP_MOI_TRUONG.md.
 #
@@ -25,5 +26,6 @@ tqdm==4.66.5
 pyyaml==6.0.2
 openpyxl==3.1.5
 kaggle==1.6.17
+huggingface_hub==0.36.2
 
 pytest==8.3.3

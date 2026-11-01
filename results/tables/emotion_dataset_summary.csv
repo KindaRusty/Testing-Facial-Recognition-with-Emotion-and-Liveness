@@ -1,0 +1,8 @@
+canonical_idx,emotion,imagefolder_idx,train_count,train_pct,test_count,total_count
+0,angry,0,3995,13.92%,958,4953
+1,disgust,1,436,1.52%,111,547
+2,fear,2,4097,14.27%,1024,5121
+3,happy,3,7215,25.13%,1774,8989
+4,sad,5,4830,16.82%,1247,6077
+5,surprise,6,3171,11.05%,831,4002
+6,neutral,4,4965,17.29%,1233,6198

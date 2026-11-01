@@ -1,0 +1,7 @@
+model,pairs_file,n_pairs,metric,auc,eer,tpr_at_fpr1,thr_eer,thr_fpr1,input_size,weights
+softmax_dev,dev_pairs_val.txt,8000,cosine,0.98162,0.06325,0.8515,0.13373,0.21616,64,softmax_best.pth
+softmax_dev,dev_pairs_val.txt,8000,euclidean,0.98162,0.06325,0.8515,1.31626,1.25207,64,softmax_best.pth
+softmax_dev,dev_pairs_val.txt,8000,euclidean_raw,0.90171,0.17425,0.60725,42.3193,37.39403,64,softmax_best.pth
+softmax,verification_pairs_val.txt,8805,cosine,0.95068,0.10846,0.58331,0.13346,0.28018,64,softmax_best.pth
+softmax,verification_pairs_val.txt,8805,euclidean,0.95068,0.10846,0.58331,1.31646,1.19985,64,softmax_best.pth
+softmax,verification_pairs_val.txt,8805,euclidean_raw,0.73538,0.33322,0.2095,40.78855,34.15451,64,softmax_best.pth

@@ -1,8 +1,12 @@
+# requirements-train.txt for SmartAttend project
 # CLOUD environment (Google Colab / Kaggle Notebook), used for TRAINING only.
 # torch, torchvision and numpy are preinstalled on Colab/Kaggle -> do not reinstall them
 # (avoids CUDA version mismatches). mediapipe and PyQt5 are not needed in the cloud.
 
 timm==1.0.9
+# timm 1.0.9 fails to load pretrained weights with huggingface_hub >= 1.0 (misleading
+# "package not installed" error) -> keep the 0.x series. Same pin as requirements.txt.
+huggingface_hub==0.36.2
 scikit-learn
 pandas
 matplotlib

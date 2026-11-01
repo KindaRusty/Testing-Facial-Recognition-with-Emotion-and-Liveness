@@ -10,16 +10,16 @@ paths:
 
 face:                 # Member 1 - detection/alignment
   size: 112          # side length of the aligned RGB face crop returned by the detector
-  margin: 0.20       # enlarge the face box by 20% per side - MUST match the cropping of the training data
+  margin: 0.60       # enlarge the face box by 60% per side - MUST match the cropping of the training data
   min_confidence: 0.6
 
 recognition:          # Member 1 - embedding, face database, matching
-  model: arcface      # softmax | triplet | arcface - pick the one with the best AUC
+  model: softmax      # softmax | triplet | arcface - pick the one with the best AUC (softmax = first weights delivered)
   backbone: resnet18
   embedding_dim: 512
-  input_size: 112     # set to the dataset's native resolution after scripts/inspect_face_dataset.py;
-                      # the 112x112 detector crop is resized to this inside inference
-  weights: weights/recognition/arcface_best.pth
+  input_size: 64      # set to the dataset's native resolution after scripts/inspect_face_dataset.py;
+                      # the 64x64 detector crop is resized to this inside inference
+  weights: weights/recognition/softmax_best.pth   # embedder state_dict; settings read from softmax_best.json next to it
   metric: cosine      # cosine | euclidean
   threshold: 0.45     # PLACEHOLDER - update from the ROC curve (results/tables/recognition_auc.csv)
 
@@ -31,16 +31,25 @@ liveness:             # Member 2 - liveness detection
   smooth_window: 10   # average the score over the last N frames
 
 emotion:              # Member 3 - emotion recognition
-  backbone: resnet18
-  input_size: 48      # FER-2013 native size is 48x48 grayscale; ResNet-18 upsamples to 96 inside inference
-  weights: weights/emotion/resnet18_best.pth
+  backbone: mini_xception   # mini_xception | resnet18 (the checkpoint's model_name wins if present)
+  input_size: 48      # FER-2013 native size is 48x48 grayscale
+  weights: weights/emotion/mini_xception_best.pth
   labels: [angry, disgust, fear, happy, sad, surprise, neutral]
   every_n_frames: 3   # run emotion only every 3rd frame to keep FPS up
 
 app:                  # Member 4 - pipeline integration + GUI
   camera_index: 0
-  use_dummy_models: true            # true in weeks 1-2; set to false once real weights exist
+  use_dummy_models: true            # false = real model for every module whose weights exist, dummy + on-screen warning otherwise
   attendance_cooldown_minutes: 30   # do not log the same person twice within this window
   live_frames_required: 8           # face must be REAL for N consecutive frames before logging attendance
+  attendance_vote_window: 8         # identity vote over the last N frames of the same track ...
+  attendance_votes_required: 5      # ... the same employee must win at least this many of them
+  tracker_iou_threshold: 0.3        # min box overlap (IoU) for a face to keep its track id between frames
+  tracker_max_missed: 5             # a track survives this many frames without a detection
   registration_samples: 8           # number of captures taken when registering a new person
+  registration_min_det_score: 0.8   # keep a registration photo only if the detector score is >= this
+  registration_min_sharpness: 80    # ... and the Laplacian variance of the face crop is > this (lower = blurry)
+  registration_capture_seconds: 3   # spread the photos over this many seconds (small head turns)
+  registration_timeout_seconds: 20  # give up if not enough good photos arrive within this time
+  unknown_banner_seconds: 2         # show the "Unknown person" banner after an unmatched REAL face stays this long
   unknown_alert_count: 3            # unknown visitor seen >= N times -> raise an alert (Member 4 innovation)
