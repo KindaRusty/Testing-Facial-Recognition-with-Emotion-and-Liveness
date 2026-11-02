@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from pathlib import Path
 
 from PyQt5.QtWidgets import QApplication
 
@@ -25,6 +26,8 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     cfg = load_config(args.config)
+    # Paths resolve from the installed package: if this is another clone's folder, run `pip install -e .` here
+    logging.getLogger(__name__).info("Config: %s", Path(args.config).resolve())
     if args.camera is not None:
         cfg["app"]["camera_index"] = args.camera
 

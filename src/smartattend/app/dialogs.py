@@ -2,7 +2,7 @@
 
 The dialog only collects the name / employee ID and shows capture progress. The capture
 itself runs in VideoThread, and the duplicate check + enroll are done by MainWindow,
-which owns the gallery (InMemoryGallery today, Hung's FaceDatabase later).
+which owns the gallery (FaceGallery today, Hung's FaceDatabase later).
 """
 
 from __future__ import annotations

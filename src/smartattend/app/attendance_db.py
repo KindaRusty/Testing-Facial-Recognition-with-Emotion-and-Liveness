@@ -4,7 +4,7 @@ Shares app_data/smartattend.db with Hung's FaceDatabase, which owns the `employe
 `embeddings` tables. These tables only reference employees by ID.
 
 `employee_id` is TEXT for now and stores the employee code ("EMP001"), the value that
-InMemoryGallery and FaceDatabase.identify() return. Hung's `employees.id` is an INTEGER
+FaceGallery and FaceDatabase.identify() return. Hung's `employees.id` is an INTEGER
 primary key; whether to store that instead (with a FOREIGN KEY) is still to be agreed,
 so there is no foreign key yet.
 

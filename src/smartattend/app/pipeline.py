@@ -10,7 +10,6 @@ decision (section 4.5) are kept per track, then check-ins go to AttendanceDB.
 from __future__ import annotations
 
 import logging
-import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -27,10 +26,10 @@ from smartattend.common.interfaces import (
     LivenessResult,
 )
 from smartattend.common.config import resolve
-from smartattend.common.metrics import l2_normalize, similarity_score
 
 from .attendance import AttendanceDecider
 from .attendance_db import AttendanceDB
+from .face_gallery import FaceGallery
 from .tracker import IoUTracker
 
 logger = logging.getLogger(__name__)
@@ -47,7 +46,8 @@ class FaceResult:
     liveness: LivenessResult
     name: str | None = None  # None for SPOOF faces: recognition is skipped
     employee_id: str | None = None  # None when the face matches nobody
-    match_score: float | None = None
+    match_score: float | None = None  # similarity to the closest person, also when Unknown
+    closest_name: str | None = None  # closest registered person, even below the threshold (threshold tuning)
     emotion: EmotionResult | None = None
     # Aligned RGB crop and its embedding, kept so the registration capture can reuse them
     # without running the models again. `embedding` is None for SPOOF faces (recognition is skipped).
@@ -65,74 +65,6 @@ class FaceResult:
         return "known" if self.employee_id is not None else "unknown"
 
 
-class InMemoryGallery:
-    """Stand-in for Hung's FaceDatabase (issue #20): same enroll/identify/find_duplicate idea, no SQLite.
-
-    Replace with FaceDatabase once it lands. The app calls identify() (video thread) and
-    find_duplicate() / enroll() / `in` (GUI thread), so every method takes the same lock.
-    """
-
-    def __init__(self, metric: str = "cosine", threshold: float = 0.45):
-        self.metric = metric
-        # similarity_score is "higher = more similar" for both metrics (euclidean -> -distance),
-        # so a distance threshold from the ROC curve is negated to compare the same way
-        self.min_score = threshold if metric == "cosine" else -threshold
-        self._ids: list[str] = []
-        self._names: list[str] = []
-        self._templates: list[np.ndarray] = []
-        self._lock = threading.Lock()
-
-    def __len__(self) -> int:
-        return len(self._ids)
-
-    def __contains__(self, employee_id: object) -> bool:
-        with self._lock:
-            return employee_id in self._ids
-
-    def name_of(self, employee_id: str) -> str | None:
-        with self._lock:
-            return self._names[self._ids.index(employee_id)] if employee_id in self._ids else None
-
-    def enroll(self, employee_id: str, name: str, embeddings: list[np.ndarray]) -> None:
-        """Store the mean of the registration embeddings as the person's template."""
-        if not embeddings:
-            raise ValueError("enroll() needs at least one embedding")
-        template = _template(embeddings)
-        with self._lock:
-            if employee_id in self._ids:
-                raise ValueError(f"Employee ID {employee_id!r} is already registered")
-            self._ids.append(employee_id)
-            self._names.append(name)
-            self._templates.append(template)
-
-    def identify(self, embedding: np.ndarray) -> tuple[str | None, str | None, float | None]:
-        """Return (employee_id, name, score) of the best match, or (None, None, score) below threshold."""
-        with self._lock:
-            if not self._templates:
-                return None, None, None
-            scores = similarity_score(np.stack(self._templates), embedding[None, :], self.metric)
-            best = int(np.argmax(scores))
-            score = float(scores[best])
-            if score < self.min_score:
-                return None, None, score
-            return self._ids[best], self._names[best], score
-
-    def find_duplicate(self, embeddings: list[np.ndarray]) -> str | None:
-        """Return the ID of an already registered person who matches these samples, if any.
-
-        Uses the same mean template and threshold as enroll()/identify(), so "duplicate"
-        means "the app would already recognise this person as X".
-        """
-        if not embeddings:
-            return None
-        return self.identify(_template(embeddings))[0]
-
-
-def _template(embeddings: list[np.ndarray]) -> np.ndarray:
-    """Re-normalised mean of the samples: the vector stored and compared for one person."""
-    return l2_normalize(np.mean(np.stack(embeddings), axis=0)).astype(np.float32)
-
-
 class Pipeline:
     """Callable with the VideoThread ProcessFn signature: (frame_idx, frame_bgr) -> list[FaceResult]."""
 
@@ -142,7 +74,7 @@ class Pipeline:
         liveness: LivenessChecker,
         embedder: FaceEmbedder,
         emotion: EmotionClassifier,
-        gallery: InMemoryGallery,
+        gallery: FaceGallery,
         emotion_every_n: int = 3,
         tracker: IoUTracker | None = None,
         attendance: AttendanceDecider | None = None,
@@ -196,7 +128,7 @@ class Pipeline:
 
             t = time.perf_counter()
             embedding = self.embedder.embed(det.face)
-            employee_id, name, match_score = self.gallery.identify(embedding)
+            match = self.gallery.match(embedding)
             timings["recognition"] += _ms_since(t)
 
             t = time.perf_counter()
@@ -208,9 +140,10 @@ class Pipeline:
                 box=det.box,
                 det_score=det.score,
                 liveness=live,
-                name=name or UNKNOWN,
-                employee_id=employee_id,
-                match_score=match_score,
+                name=match.name or UNKNOWN,
+                employee_id=match.employee_id,
+                match_score=match.score,
+                closest_name=match.closest_name,
                 emotion=self._emotion_cache[track_id],
                 face=det.face,
                 embedding=embedding,
@@ -246,6 +179,7 @@ class Pipeline:
             close()
         if self.attendance_db is not None:
             self.attendance_db.close()
+        self.gallery.close()
 
 
 def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
@@ -257,19 +191,26 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
 
     rec, app = cfg["recognition"], cfg["app"]
     models = load_models(cfg)
-    attendance_db = AttendanceDB(resolve(cfg["paths"]["database"]))
+    db_path = resolve(cfg["paths"]["database"])
+    attendance_db = AttendanceDB(db_path)
+    gallery = FaceGallery(db_path, rec["metric"], rec["threshold"], rec.get("min_margin", 0.0),
+                          models.recognition_tag)
+    logger.info(
+        "Face gallery %s: %d people for model %r (metric=%s threshold=%s min_margin=%s)",
+        db_path, len(gallery), gallery.model_tag, gallery.metric, gallery.threshold, gallery.min_margin,
+    )
     pipeline = Pipeline(
         detector=MediaPipeFaceDetector.from_config(cfg),
         liveness=models.liveness,
         embedder=models.embedder,
         emotion=models.emotion,
-        gallery=InMemoryGallery(rec["metric"], rec["threshold"]),
+        gallery=gallery,
         emotion_every_n=cfg["emotion"]["every_n_frames"],
         tracker=IoUTracker(app["tracker_iou_threshold"], app["tracker_max_missed"]),
         attendance=AttendanceDecider.from_config(cfg, last_checkin=attendance_db.last_checkin),
         attendance_db=attendance_db,
     )
-    pipeline.warnings = models.warnings
+    pipeline.warnings = models.warnings  # the window adds gallery.warnings, which change after a registration
     return pipeline
 
 

@@ -83,8 +83,9 @@ class MainWindow(QMainWindow):
         self.video_thread.registration_progress.connect(self._on_registration_progress)
         self.video_thread.registration_done.connect(self._on_registration_done)
         self.video_thread.registration_failed.connect(self._on_registration_failed)
+        self._loader_warnings: list[str] = list(getattr(process_frame, "warnings", []))
         self.refresh_today()
-        self.show_model_warnings(getattr(process_frame, "warnings", []))
+        self.refresh_warnings()
 
     def _build_ui(self) -> None:
         self.video_label = QLabel("Starting camera...")
@@ -189,7 +190,13 @@ class MainWindow(QMainWindow):
         else:
             self.status_label.setText("")
         self.name_label.setText(face.name)
-        self.id_label.setText(f"ID: {face.employee_id}  ({face.match_score:.2f})" if face.status == "known" else "")
+        if face.status == "known":
+            self.id_label.setText(f"ID: {face.employee_id}  ({face.match_score:.2f})")
+        elif face.closest_name is not None:
+            # Below the threshold (or too close to a second person): show who and how close, to tune the threshold
+            self.id_label.setText(f"Closest: {face.closest_name}  ({face.match_score:.2f})")
+        else:
+            self.id_label.setText("")
         if face.emotion is None:
             self.emotion_label.setText("Emotion: --")
         else:
@@ -206,6 +213,10 @@ class MainWindow(QMainWindow):
     def show_model_warnings(self, warnings: list[str]) -> None:
         self.model_warning.setText("\n".join(f"\u26a0 {w}" for w in warnings))
         self.model_warning.setVisible(bool(warnings))
+
+    def refresh_warnings(self) -> None:
+        """Model-loader warnings plus the gallery's, which clear once stale people register again."""
+        self.show_model_warnings(self._loader_warnings + list(getattr(self.gallery, "warnings", [])))
 
     def refresh_today(self) -> None:
         """Reload today's check-ins (newest first) from the attendance database."""
@@ -271,6 +282,7 @@ class MainWindow(QMainWindow):
             dialog.capture_failed(str(exc))
             return
         self.statusBar().showMessage(f"Registered {dialog.full_name} ({dialog.employee_id})", 5000)
+        self.refresh_warnings()
         dialog.accept()
 
     def confirm_duplicate(self, label: str) -> bool:

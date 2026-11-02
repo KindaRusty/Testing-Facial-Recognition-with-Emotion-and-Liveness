@@ -14,6 +14,7 @@ from Hieu), so it always falls back to the dummy with a warning.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from dataclasses import dataclass, field
@@ -41,6 +42,7 @@ IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 # Emotion training normalisation (emotion/dataset.py get_emotion_transforms)
 EMOTION_MEAN = EMOTION_STD = 0.5
 TORCH_THREADS = 4  # TV4 plan section 4.7
+DUMMY_TAG = "dummy"  # model_tag of DummyEmbedder templates in the face gallery
 
 
 def _torch_load(path: Path) -> Any:
@@ -91,6 +93,8 @@ class TorchFaceEmbedder(FaceEmbedder):
         self.model.load_state_dict(state)
         self.model.eval()
         self._torch = torch
+        # Templates in the face gallery are only valid for these exact weights
+        self.model_tag = f"{weights.name}:{_sha1(weights)[:12]}"
 
     def preprocess(self, face: np.ndarray) -> np.ndarray:
         """(112, 112, 3) uint8 RGB -> (3, S, S) float32, as in training (PIL bilinear resize)."""
@@ -151,6 +155,7 @@ class LoadedModels:
     emotion: EmotionClassifier
     real: dict[str, bool] = field(default_factory=dict)  # module -> True if the real model is in use
     warnings: list[str] = field(default_factory=list)  # shown in the GUI
+    recognition_tag: str = DUMMY_TAG  # which embedder made the vectors (FaceGallery model_tag)
 
 
 def _load_or_dummy(
@@ -203,4 +208,13 @@ def load_models(cfg: dict[str, Any]) -> LoadedModels:
                               warnings)
     liveness = _load_or_dummy("Liveness", cfg["liveness"]["weights"], None, DummyLiveness, real, warnings)
     emotion = _load_or_dummy("Emotion", cfg["emotion"]["weights"], emo_factory, DummyEmotion, real, warnings)
-    return LoadedModels(embedder, liveness, emotion, real=real, warnings=warnings)
+    return LoadedModels(embedder, liveness, emotion, real=real, warnings=warnings,
+                        recognition_tag=getattr(embedder, "model_tag", DUMMY_TAG))
+
+
+def _sha1(path: Path) -> str:
+    digest = hashlib.sha1()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()

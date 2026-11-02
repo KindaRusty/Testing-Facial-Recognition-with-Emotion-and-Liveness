@@ -7,7 +7,8 @@ import pytest
 
 from smartattend.app.attendance import AttendanceDecider
 from smartattend.app.attendance_db import AttendanceDB
-from smartattend.app.pipeline import InMemoryGallery, Pipeline
+from smartattend.app.face_gallery import FaceGallery
+from smartattend.app.pipeline import Pipeline
 from smartattend.common.config import load_config
 from smartattend.common.dummy import DummyEmbedder, DummyEmotion, DummyLiveness
 from smartattend.common.interfaces import FACE_SIZE, DetectedFace, LivenessResult
@@ -149,7 +150,7 @@ class ScriptedLiveness:
 
 def build_pipeline_with_attendance(liveness=None):
     crop = np.random.default_rng(1).integers(0, 256, (FACE_SIZE, FACE_SIZE, 3), dtype=np.uint8)
-    gallery = InMemoryGallery("cosine", 0.45)
+    gallery = FaceGallery(metric="cosine", threshold=0.45)
     gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(crop)])
     clock = iter(frames(100))
     db = AttendanceDB()

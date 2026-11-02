@@ -121,6 +121,7 @@ def test_dummy_switch_gives_dummies_without_warnings():
     assert isinstance(models.liveness, DummyLiveness)
     assert isinstance(models.emotion, DummyEmotion)
     assert models.warnings == []
+    assert models.recognition_tag == "dummy"
 
 
 def test_real_models_where_weights_exist_dummy_with_warning_elsewhere(real_cfg):
@@ -129,6 +130,8 @@ def test_real_models_where_weights_exist_dummy_with_warning_elsewhere(real_cfg):
     assert isinstance(models.emotion, TorchEmotionClassifier)
     assert isinstance(models.liveness, DummyLiveness)
     assert models.real == {"Recognition": True, "Liveness": False, "Emotion": True}
+    # Gallery templates are tied to these exact weights: file name + content hash
+    assert models.recognition_tag.startswith("softmax_best.pth:") and len(models.recognition_tag) == 29
     [warning] = models.warnings
     assert warning.startswith("Liveness: weights not found") and "DUMMY" in warning
 

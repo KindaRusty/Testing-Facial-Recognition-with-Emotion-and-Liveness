@@ -17,7 +17,8 @@ from PyQt5.QtWidgets import QApplication  # noqa: E402
 from smartattend.app import video_thread  # noqa: E402
 from smartattend.app.dialogs import RegisterDialog  # noqa: E402
 from smartattend.app.main_window import DwellTimer, MainWindow  # noqa: E402
-from smartattend.app.pipeline import UNKNOWN, FaceResult, InMemoryGallery  # noqa: E402
+from smartattend.app.face_gallery import FaceGallery  # noqa: E402
+from smartattend.app.pipeline import UNKNOWN, FaceResult  # noqa: E402
 from smartattend.app.video_thread import (  # noqa: E402
     RegistrationCapture,
     RegistrationSettings,
@@ -160,7 +161,7 @@ def test_settings_come_from_config():
 
 def test_find_duplicate():
     embedder = DummyEmbedder()
-    gallery = InMemoryGallery("cosine", 0.45)
+    gallery = FaceGallery(metric="cosine", threshold=0.45)
     assert gallery.find_duplicate([embedder.embed(sharp_crop(1))]) is None  # empty gallery
     gallery.enroll("EMP001", "John Smith", [embedder.embed(sharp_crop(1))])
     assert gallery.find_duplicate([embedder.embed(sharp_crop(1))]) == "EMP001"
@@ -171,7 +172,7 @@ def test_find_duplicate():
 
 
 def test_enroll_rejects_a_taken_id():
-    gallery = InMemoryGallery()
+    gallery = FaceGallery()
     gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(sharp_crop(1))])
     with pytest.raises(ValueError):
         gallery.enroll("EMP001", "Jane Doe", [DummyEmbedder().embed(sharp_crop(2))])
@@ -243,7 +244,7 @@ def test_dwell_timer_ignores_short_gaps():
 
 
 def test_banner_appears_only_after_two_seconds(app):
-    window = MainWindow(load_config(), FakePipeline(InMemoryGallery()))
+    window = MainWindow(load_config(), FakePipeline(FaceGallery()))
     clock = FakeClock()
     window.clock = clock
     for t in (0.0, 1.0, 1.9):
@@ -260,7 +261,7 @@ def test_banner_appears_only_after_two_seconds(app):
 
 
 def test_spoof_face_never_triggers_banner(app):
-    window = MainWindow(load_config(), FakePipeline(InMemoryGallery()))
+    window = MainWindow(load_config(), FakePipeline(FaceGallery()))
     clock = FakeClock()
     window.clock = clock
     for t in (0.0, 1.0, 2.0, 3.0):
@@ -282,7 +283,7 @@ def _start_registration(window, code="EMP002", name="Jane Doe"):
 
 
 def test_register_flow_enrolls_the_new_person(app):
-    gallery = InMemoryGallery()
+    gallery = FaceGallery()
     window = MainWindow(load_config(), FakePipeline(gallery))
     _start_registration(window)
     embeddings = [DummyEmbedder().embed(sharp_crop(5)) for _ in range(8)]
@@ -295,7 +296,7 @@ def test_register_flow_enrolls_the_new_person(app):
 
 def test_duplicate_face_is_not_enrolled_unless_confirmed(app):
     embedder = DummyEmbedder()
-    gallery = InMemoryGallery()
+    gallery = FaceGallery()
     gallery.enroll("EMP001", "John Smith", [embedder.embed(sharp_crop(1))])
     window = MainWindow(load_config(), FakePipeline(gallery))
     asked = []

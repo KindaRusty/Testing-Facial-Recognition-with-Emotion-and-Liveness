@@ -22,6 +22,8 @@ recognition:          # Member 1 - embedding, face database, matching
   weights: weights/recognition/Hung/softmax_best.pth   # AUC 0.951 on verification_pairs_val (results/tables/TV1/recognition_auc.csv)
   metric: cosine      # cosine | euclidean
   threshold: 0.28     # cosine at FPR=1% on verification_pairs_val (thr_fpr1); re-tune with the webcam test (#22)
+  min_margin: 0.05    # with 2+ people, the best match must beat the runner-up by this much, else Unknown
+                      # tune both with scripts/calibrate_threshold.py on the demo webcam
 
 liveness:             # Member 2 - liveness detection
   backbone: mobilenetv3_small_100

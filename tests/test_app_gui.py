@@ -120,6 +120,14 @@ def test_main_window_draws_pipeline_results(app):
     assert window.banner.isHidden()  # banner waits for unknown_banner_seconds (tests/test_registration.py)
     edge = image.pixelColor(100, 160)  # left edge of the box is drawn in the "unknown" colour
     assert (edge.red(), edge.green(), edge.blue()) == (255, 193, 7)
+    assert window.id_label.text() == ""  # nobody registered: no closest person
+
+    # Below the threshold: still show who is closest and how close, to tune the threshold on screen
+    near_miss = FaceResult(box=(100, 100, 120, 120), det_score=0.95, liveness=LivenessResult(True, 0.99),
+                           name=UNKNOWN, match_score=0.41, closest_name="Kien")
+    window.on_frame(video_thread.bgr_to_qimage(frame), [near_miss], 10.0)
+    assert window.name_label.text() == UNKNOWN
+    assert window.id_label.text() == "Closest: Kien  (0.41)"
 
     spoof = FaceResult(box=(100, 100, 120, 120), det_score=0.95, liveness=LivenessResult(False, 0.1))
     window.on_frame(video_thread.bgr_to_qimage(frame), [spoof], 10.0)
@@ -135,12 +143,12 @@ def test_main_window_shows_checkin_and_today_list(app):
     from datetime import datetime
 
     from smartattend.app.attendance_db import AttendanceDB
-    from smartattend.app.pipeline import InMemoryGallery
+    from smartattend.app.face_gallery import FaceGallery
     from smartattend.common.dummy import DummyEmbedder
 
     class FakePipeline:
         def __init__(self):
-            self.gallery = InMemoryGallery()
+            self.gallery = FaceGallery()
             self.attendance_db = AttendanceDB()
 
         def __call__(self, frame_idx, frame):
@@ -179,3 +187,30 @@ def test_main_window_shows_model_loader_warnings(app):
     window.close()
 
     assert MainWindow(load_config()).model_warning.isHidden()  # no warnings, no bar
+
+
+def test_main_window_warns_about_registrations_from_another_model(app, tmp_path):
+    from smartattend.app.face_gallery import FaceGallery
+    from smartattend.common.dummy import DummyEmbedder
+
+    db = tmp_path / "smartattend.db"
+    emb = DummyEmbedder().embed(np.zeros((112, 112, 3), dtype=np.uint8))
+    FaceGallery(db, model_tag="dummy").enroll("EMP001", "John Smith", [emb])
+
+    class FakePipeline:
+        def __init__(self):
+            self.gallery = FaceGallery(db, model_tag="softmax_best.pth:abc")
+            self.warnings = ["Liveness: weights not found - using the DUMMY model"]
+
+        def __call__(self, frame_idx, frame):
+            return []
+
+    pipeline = FakePipeline()
+    window = MainWindow(load_config(), pipeline)
+    assert not window.model_warning.isHidden()
+    assert "Liveness" in window.model_warning.text() and "EMP001" in window.model_warning.text()
+
+    pipeline.gallery.enroll("EMP001", "John Smith", [emb])  # registered again with the current model
+    window.refresh_warnings()
+    assert "EMP001" not in window.model_warning.text() and "Liveness" in window.model_warning.text()
+    window.close()

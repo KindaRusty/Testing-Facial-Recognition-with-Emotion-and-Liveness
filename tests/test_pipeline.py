@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from smartattend.app.pipeline import UNKNOWN, InMemoryGallery, Pipeline
+from smartattend.app.face_gallery import FaceGallery
+from smartattend.app.pipeline import UNKNOWN, Pipeline
 from smartattend.common.dummy import DummyEmbedder, DummyEmotion, DummyLiveness
 from smartattend.common.interfaces import FACE_SIZE, DetectedFace, LivenessResult
 
@@ -62,7 +63,7 @@ def build(faces, liveness=None, embedder=None, emotion=None, gallery=None, every
         liveness or DummyLiveness(),
         embedder or CountingEmbedder(),
         emotion or CountingEmotion(),
-        gallery or InMemoryGallery("cosine", 0.45),
+        gallery or FaceGallery(metric="cosine", threshold=0.45),
         emotion_every_n=every_n,
     )
 
@@ -90,7 +91,7 @@ def test_spoof_stops_after_liveness(frame):
 
 def test_enrolled_face_is_recognised(frame):
     face = make_face(seed=1)
-    gallery = InMemoryGallery("cosine", 0.45)
+    gallery = FaceGallery(metric="cosine", threshold=0.45)
     gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(face.face)])
     [result] = build([face], gallery=gallery)(0, frame)
     assert result.status == "known"
@@ -99,7 +100,7 @@ def test_enrolled_face_is_recognised(frame):
 
 
 def test_stranger_below_threshold_stays_unknown(frame):
-    gallery = InMemoryGallery("cosine", 0.45)
+    gallery = FaceGallery(metric="cosine", threshold=0.45)
     gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(make_face(seed=1).face)])
     [result] = build([make_face(seed=2)], gallery=gallery)(0, frame)
     assert result.status == "unknown"
@@ -108,7 +109,7 @@ def test_stranger_below_threshold_stays_unknown(frame):
 
 def test_euclidean_threshold_is_a_distance():
     emb = DummyEmbedder().embed(make_face().face)
-    gallery = InMemoryGallery("euclidean", 0.5)
+    gallery = FaceGallery(metric="euclidean", threshold=0.5)
     gallery.enroll("EMP001", "John Smith", [emb])
     assert gallery.identify(emb)[0] == "EMP001"  # distance 0 <= 0.5
     assert gallery.identify(-emb)[0] is None  # distance 2 > 0.5
