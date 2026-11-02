@@ -79,25 +79,32 @@ def remap_label_to_imagefolder(canonical_idx: int) -> int:
 
 
 def get_emotion_transforms(split: str = "train", img_size: int = 48) -> transforms.Compose:
-    """Build data augmentation and normalization pipeline for FER-2013 (48x48 grayscale).
+    """Build data augmentation and normalization pipeline for FER-2013.
 
     Technical spec (docs/members/TV3_EMOTION.md 3.2):
-    - RandomCrop (padding 4)
-    - RandomHorizontalFlip
-    - RandomRotation (+-10 deg)
-    - RandomErasing
-    - Normalized to [-1, 1] (or [0, 1])
+    - MiniXception: 48x48 grayscale, crop (pad 4), flip, rotate (+-10 deg), erasing
+    - ResNet-18: upsampled to 96x96, crop (pad 8), flip, rotate (+-10 deg), color jitter, erasing
+    - Normalized to [-1, 1]
     """
     if split == "train":
-        return transforms.Compose([
+        transform_list = [
             transforms.Grayscale(num_output_channels=1),
-            transforms.RandomCrop(img_size, padding=4, padding_mode="reflect"),
+            transforms.Resize((img_size, img_size)),
+            transforms.RandomCrop(img_size, padding=max(4, img_size // 12), padding_mode="reflect"),
             transforms.RandomHorizontalFlip(p=0.5),
             transforms.RandomRotation(degrees=10),
+        ]
+        # ResNet18 fine-tuning benefits from subtle color jitter in brightness & contrast
+        if img_size > 48:
+            transform_list.append(transforms.ColorJitter(brightness=0.2, contrast=0.2))
+
+        transform_list.extend([
             transforms.ToTensor(),
             transforms.Normalize(mean=[0.5], std=[0.5]),
             transforms.RandomErasing(p=0.2, scale=(0.02, 0.2), value="random"),
         ])
+        return transforms.Compose(transform_list)
+
     return transforms.Compose([
         transforms.Grayscale(num_output_channels=1),
         transforms.Resize((img_size, img_size)),
