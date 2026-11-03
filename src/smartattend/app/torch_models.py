@@ -33,10 +33,12 @@ def torch_load(path: Path) -> Any:
     except ImportError:
         from numpy.core.multiarray import scalar  # numpy 1.x (the pinned version)
     dtypes = np.dtypes
-    with torch.serialization.safe_globals(
+    # add_safe_globals exists since torch 2.4 (the version in docs/01_SETUP_MOI_TRUONG.md);
+    # the safe_globals() context manager needs 2.5, so on 2.4.1 every real model fell back to the dummy
+    torch.serialization.add_safe_globals(
         [scalar, np.dtype, dtypes.Float64DType, dtypes.Float32DType, dtypes.Int64DType]
-    ):
-        return torch.load(path, map_location="cpu", weights_only=True)
+    )
+    return torch.load(path, map_location="cpu", weights_only=True)
 
 
 class TorchFaceEmbedder(FaceEmbedder):
