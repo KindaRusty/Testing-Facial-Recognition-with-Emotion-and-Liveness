@@ -1,8 +1,8 @@
-"""Torch inference wrappers for the recognition and emotion models (used by models_loader).
+"""Torch inference wrapper for the recognition model (used by models_loader).
 
-They follow each owner's training preprocessing exactly and live here until Hung
-(recognition/inference.py) and Bui Tien Hung (emotion/inference.py) ship their own.
-torch is imported inside each class, so importing this module never needs it.
+It follows Hung's training preprocessing exactly and lives here until recognition/inference.py
+exists (emotion already has smartattend.emotion.inference). torch is imported inside the
+functions, so importing this module never needs it.
 """
 
 from __future__ import annotations
@@ -15,15 +15,13 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from smartattend.common.interfaces import EMOTION_LABELS, EmotionClassifier, EmotionResult, FaceEmbedder
+from smartattend.common.interfaces import FaceEmbedder
 
 logger = logging.getLogger(__name__)
 
 # Recognition training normalisation (recognition/dataset.py build_eval_transform)
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-# Emotion training normalisation (emotion/dataset.py get_emotion_transforms)
-EMOTION_MEAN = EMOTION_STD = 0.5
 
 
 def torch_load(path: Path) -> Any:
@@ -83,41 +81,3 @@ class TorchFaceEmbedder(FaceEmbedder):
         with torch.inference_mode():
             x = torch.from_numpy(self.preprocess(face)).unsqueeze(0)
             return torch.nn.functional.normalize(self.model(x), dim=1)[0].numpy().astype(np.float32)
-
-
-class TorchEmotionClassifier(EmotionClassifier):
-    """Bui Tien Hung's emotion model: RGB crop -> grey 48x48 -> (x - 0.5) / 0.5 -> 7-class softmax.
-
-    Architecture from the checkpoint's "model_name" (else emotion.backbone), weights from
-    ckpt["model_state_dict"] (or the bare state dict).
-    """
-
-    def __init__(self, weights: str | Path, cfg_emo: dict[str, Any]):
-        import torch
-
-        from smartattend.emotion.models import get_emotion_model
-
-        ckpt = torch_load(Path(weights))
-        meta = ckpt if isinstance(ckpt, dict) else {}
-        labels = meta.get("labels")
-        if labels is not None and tuple(labels) != EMOTION_LABELS:
-            raise ValueError(f"checkpoint label order {labels} differs from EMOTION_LABELS {EMOTION_LABELS}")
-        self.model_name = meta.get("model_name") or cfg_emo["backbone"]
-        self.input_size = int(cfg_emo["input_size"])
-        self.model = get_emotion_model(self.model_name, num_classes=len(EMOTION_LABELS), pretrained=False)
-        self.model.load_state_dict(meta.get("model_state_dict", ckpt))
-        self.model.eval()
-        self._torch = torch
-
-    def preprocess(self, face: np.ndarray) -> np.ndarray:
-        """(112, 112, 3) uint8 RGB -> (1, S, S) float32 in [-1, 1], as in training."""
-        img = Image.fromarray(face).convert("L").resize((self.input_size, self.input_size), Image.BILINEAR)
-        x = (np.asarray(img, dtype=np.float32) / 255.0 - EMOTION_MEAN) / EMOTION_STD
-        return x[None, :, :]
-
-    def predict(self, face: np.ndarray) -> EmotionResult:
-        torch = self._torch
-        with torch.inference_mode():
-            x = torch.from_numpy(self.preprocess(face)).unsqueeze(0)
-            probs = torch.softmax(self.model(x), dim=1)[0].numpy().astype(np.float32)
-        return EmotionResult(label=EMOTION_LABELS[int(np.argmax(probs))], probs=probs)

@@ -176,6 +176,9 @@ def log_experiment_entry(
     val_acc: float,
     weights_path: Path,
     notes: str,
+    optimizer_name: str = "Adam",
+    label_smoothing: float = 0.0,
+    img_size: int = 48,
 ) -> None:
     """Append run entry to results/tables/experiments.csv following team conventions."""
     exp_file = REPO_ROOT / "results" / "tables" / "experiments.csv"
@@ -188,6 +191,9 @@ def log_experiment_entry(
     exp_file.parent.mkdir(parents=True, exist_ok=True)
     file_exists = exp_file.is_file()
 
+    loss_desc = f"weighted_ce_ls{label_smoothing}" if label_smoothing > 0 else "weighted_ce"
+    aug_desc = "crop_flip_rot10_jitter_erasing" if img_size > 48 else "crop_flip_rot10_erasing"
+
     with open(exp_file, "a", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         if not file_exists:
@@ -198,12 +204,12 @@ def log_experiment_entry(
             "emotion",
             f"fer2013_{model_name}",
             model_name,
-            "weighted_ce",
+            loss_desc,
             str(lr),
             str(batch_size),
             str(epochs),
-            "Adam",
-            "crop_flip_rot10_erasing",
+            optimizer_name,
+            aug_desc,
             "macro_f1",
             f"{val_f1:.4f}",
             str(weights_path.relative_to(REPO_ROOT)),
@@ -216,10 +222,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Train FER-2013 emotion recognition model.")
     parser.add_argument("--data_dir", type=Path, default=REPO_ROOT / "data" / "raw" / "emotion_fer2013")
     parser.add_argument("--model", type=str, default="mini_xception", choices=["mini_xception", "resnet18"])
-    parser.add_argument("--epochs", type=int, default=60)
+    parser.add_argument("--epochs", type=int, default=None, help="Default: 60 for mini_xception, 30 for resnet18")
     parser.add_argument("--batch_size", type=int, default=64)
-    parser.add_argument("--lr", type=float, default=1e-3)
-    parser.add_argument("--weight_decay", type=float, default=1e-5)
+    parser.add_argument("--lr", type=float, default=1e-3, help="Base learning rate (head LR for ResNet18)")
+    parser.add_argument("--weight_decay", type=float, default=1e-4)
+    parser.add_argument("--img_size", type=int, default=None, help="Input size (default: 48 for mini_xception, 96 for resnet18)")
+    parser.add_argument("--label_smoothing", type=float, default=None, help="Default: 0.1 for resnet18, 0.0 for mini_xception")
     parser.add_argument("--val_ratio", type=float, default=0.1)
     parser.add_argument("--num_workers", type=int, default=2)
     parser.add_argument("--output_dir", type=Path, default=REPO_ROOT / "weights" / "emotion")
@@ -227,9 +235,19 @@ def main() -> None:
     parser.add_argument("--dry_run", action="store_true", help="Quick 2-batch smoke test")
     args = parser.parse_args()
 
+    # Defaults by model type
+    if args.epochs is None:
+        args.epochs = 30 if args.model == "resnet18" else 60
+    if args.img_size is None:
+        args.img_size = 96 if args.model == "resnet18" else 48
+    if args.label_smoothing is None:
+        args.label_smoothing = 0.1 if args.model == "resnet18" else 0.0
+
     set_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"=== Starting Training for {args.model.upper()} on device: {device} ===\n")
+    print(f"=== Starting Training for {args.model.upper()} on device: {device} ===")
+    print(f"Image Size: {args.img_size}x{args.img_size} | Epochs: {args.epochs} | Batch Size: {args.batch_size}")
+    print(f"Label Smoothing: {args.label_smoothing}\n")
 
     # 1. Load Data
     print("Loading datasets and setting up stratified validation split...")
@@ -239,7 +257,7 @@ def main() -> None:
         val_ratio=args.val_ratio,
         seed=args.seed,
         num_workers=args.num_workers if device.type == "cuda" else 0,
-        img_size=48,
+        img_size=args.img_size,
     )
 
     train_loader = loaders["train"]
@@ -255,11 +273,30 @@ def main() -> None:
     param_count = sum(p.numel() for p in model.parameters() if p.requires_grad)
     print(f"Model: {args.model} | Trainable Parameters: {param_count:,}\n")
 
-    criterion = nn.CrossEntropyLoss(weight=class_weights)
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode="max", factor=0.5, patience=5, min_lr=1e-6
-    )
+    criterion = nn.CrossEntropyLoss(weight=class_weights, label_smoothing=args.label_smoothing)
+
+    if args.model == "resnet18":
+        # Layer-wise learning rate: 1e-4 backbone features, 1e-3 classification head
+        backbone_params = list(model.features.parameters())
+        head_params = list(model.classifier.parameters())
+        optimizer = torch.optim.AdamW(
+            [
+                {"params": backbone_params, "lr": args.lr * 0.1},
+                {"params": head_params, "lr": args.lr},
+            ],
+            weight_decay=args.weight_decay,
+        )
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer, T_max=args.epochs, eta_min=1e-6
+        )
+        optimizer_name = "AdamW (Layer-wise LR)"
+    else:
+        optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+        scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+            optimizer, mode="max", factor=0.5, patience=5, min_lr=1e-6
+        )
+        optimizer_name = "Adam"
+
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -283,7 +320,10 @@ def main() -> None:
         )
 
         current_lr = optimizer.param_groups[0]["lr"]
-        scheduler.step(val_f1)
+        if isinstance(scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
+            scheduler.step(val_f1)
+        else:
+            scheduler.step()
         epoch_dur = time.time() - epoch_start
 
         history.append({
@@ -354,7 +394,10 @@ def main() -> None:
         val_f1=best_val_f1,
         val_acc=best_val_acc,
         weights_path=best_weights_path,
-        notes=f"dry_run={args.dry_run}, stratified val split (seed={args.seed})",
+        notes=f"stratified val split (seed={args.seed}), img_size={args.img_size}",
+        optimizer_name=optimizer_name,
+        label_smoothing=args.label_smoothing,
+        img_size=args.img_size,
     )
 
 

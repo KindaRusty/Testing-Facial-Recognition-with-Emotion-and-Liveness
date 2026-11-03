@@ -18,4 +18,5 @@ Add one row every time a file is uploaded to Drive (this table is tracked in git
 
 | Date | File | Trained by | Dataset | Epochs | Metric | Notes |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| 2026-10-28 | `emotion/mini_xception_best.pth` | Hung (TV3) | FER-2013 | 60 | Acc 59.91%, F1 0.5625 | Trained from scratch (~57k params), 48x48, disgust recall 72.07%, CPU latency 2.66ms |
+| 2026-11-01 | `emotion/resnet18_best.pth` | Hung (TV3) | FER-2013 | 30 | Acc 66.69%, F1 0.6359 | ImageNet fine-tune, layer-wise LR, 96x96, disgust recall 70.27%, CPU latency 14.35ms |

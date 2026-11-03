@@ -14,15 +14,11 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("timm")
 
 from smartattend.app.models_loader import load_models  # noqa: E402
-from smartattend.app.torch_models import (  # noqa: E402
-    IMAGENET_MEAN,
-    IMAGENET_STD,
-    TorchEmotionClassifier,
-    TorchFaceEmbedder,
-)
+from smartattend.app.torch_models import IMAGENET_MEAN, IMAGENET_STD, TorchFaceEmbedder  # noqa: E402
 from smartattend.common.config import load_config  # noqa: E402
 from smartattend.common.dummy import DummyEmbedder, DummyEmotion, DummyLiveness  # noqa: E402
 from smartattend.common.interfaces import EMBEDDING_DIM, EMOTION_LABELS, FACE_SIZE  # noqa: E402
+from smartattend.emotion.inference import TorchEmotionClassifier  # noqa: E402
 from smartattend.emotion.models import MiniXception  # noqa: E402
 from smartattend.recognition.models import EmbeddingNet  # noqa: E402
 

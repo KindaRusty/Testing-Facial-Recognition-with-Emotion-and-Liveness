@@ -59,7 +59,9 @@ def load_models(cfg: dict[str, Any]) -> LoadedModels:
     try:
         import torch
 
-        from .torch_models import TorchEmotionClassifier, TorchFaceEmbedder
+        from smartattend.emotion.inference import TorchEmotionClassifier
+
+        from .torch_models import TorchFaceEmbedder
 
         torch.set_num_threads(TORCH_THREADS)
         rec_factory = lambda p: TorchFaceEmbedder(p, cfg["recognition"])  # noqa: E731
