@@ -106,42 +106,7 @@ class TorchFaceEmbedder(FaceEmbedder):
         return emb.numpy().astype(np.float32)
 
 
-class TorchEmotionClassifier(EmotionClassifier):
-    """Bui Tien Hung's emotion model: RGB crop -> grey 48x48 -> (x - 0.5) / 0.5 -> 7-class softmax.
-
-    The architecture comes from the checkpoint's "model_name" (falls back to
-    emotion.backbone); weights from ckpt["model_state_dict"].
-    """
-
-    def __init__(self, weights: str | Path, cfg_emo: dict[str, Any]):
-        import torch
-
-        from smartattend.emotion.models import get_emotion_model
-
-        ckpt = _torch_load(Path(weights))
-        state = ckpt.get("model_state_dict", ckpt) if isinstance(ckpt, dict) else ckpt
-        labels = ckpt.get("labels") if isinstance(ckpt, dict) else None
-        if labels is not None and tuple(labels) != EMOTION_LABELS:
-            raise ValueError(f"checkpoint label order {labels} differs from EMOTION_LABELS {EMOTION_LABELS}")
-        self.model_name = (ckpt.get("model_name") if isinstance(ckpt, dict) else None) or cfg_emo["backbone"]
-        self.input_size = int(cfg_emo["input_size"])
-        self.model = get_emotion_model(self.model_name, num_classes=len(EMOTION_LABELS), pretrained=False)
-        self.model.load_state_dict(state)
-        self.model.eval()
-        self._torch = torch
-
-    def preprocess(self, face: np.ndarray) -> np.ndarray:
-        """(112, 112, 3) uint8 RGB -> (1, S, S) float32 in [-1, 1], as in training."""
-        img = Image.fromarray(face).convert("L").resize((self.input_size, self.input_size), Image.BILINEAR)
-        x = (np.asarray(img, dtype=np.float32) / 255.0 - EMOTION_MEAN) / EMOTION_STD
-        return x[None, :, :]
-
-    def predict(self, face: np.ndarray) -> EmotionResult:
-        torch = self._torch
-        with torch.inference_mode():
-            x = torch.from_numpy(self.preprocess(face)).unsqueeze(0)
-            probs = torch.softmax(self.model(x), dim=1)[0].numpy().astype(np.float32)
-        return EmotionResult(label=EMOTION_LABELS[int(np.argmax(probs))], probs=probs)
+from smartattend.emotion.inference import TorchEmotionClassifier
 
 
 @dataclass

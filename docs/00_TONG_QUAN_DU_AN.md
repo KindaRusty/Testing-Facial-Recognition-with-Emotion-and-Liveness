@@ -25,6 +25,7 @@
 | `02_TIMELINE_4_TUAN.md` | Lịch tổng thể, thứ tự ưu tiên, mốc kiểm tra | Cả nhóm |
 | `03_QUY_UOC_VA_INTERFACE.md` | Git, interface giữa các module, quy tắc code | Cả nhóm |
 | `04_REPORT_VIDEO_NOP_BAI.md` | Dàn ý report, kịch bản video, checklist nộp bài, chuẩn bị phỏng vấn | Cả nhóm |
+| `SYSTEM_TEST_PLAN.md` | Kịch bản kiểm thử toàn hệ thống (10 ca kiểm thử cho Mốc 2 và chốt code) | Cả nhóm |
 | `members/TV1_FACE_DETECTION_RECOGNITION.md` | Việc chi tiết của Hùng | Hùng |
 | `members/TV2_ANTI_SPOOFING.md` | Việc chi tiết của Hiếu | Hiếu |
 | `members/TV3_EMOTION.md` | Việc chi tiết của Hưng | Hưng |
