@@ -22,6 +22,10 @@ recognition:          # Member 1 - embedding, face database, matching
   weights: weights/recognition/Hung/softmax_best.pth   # AUC 0.951 on verification_pairs_val (results/tables/TV1/recognition_auc.csv)
   metric: cosine      # cosine | euclidean
   threshold: 0.28     # cosine at FPR=1% on verification_pairs_val (thr_fpr1); re-tune with the webcam test (#22)
+  top_k: 2            # person score = mean of their 2 best registration samples (1 = nearest sample)
+  min_margin: 0.05    # best person must beat the 2nd-best person by this much, else Unknown
+  min_det_score: 0.7  # recognition quality gate: lower detector score -> "Face unclear", not a guess
+  min_sharpness: 40   # ... or Laplacian variance of the crop <= this (registration uses the stricter 80)
 
 liveness:             # Member 2 - liveness detection
   backbone: mobilenetv3_small_100

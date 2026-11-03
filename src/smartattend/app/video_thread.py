@@ -20,7 +20,7 @@ import numpy as np
 from PyQt5.QtCore import QThread, pyqtSignal
 from PyQt5.QtGui import QImage
 
-from .pipeline import FaceResult
+from .pipeline import FaceResult, laplacian_variance
 
 logger = logging.getLogger(__name__)
 
@@ -51,12 +51,6 @@ class RegistrationSettings:
             capture_seconds=float(app["registration_capture_seconds"]),
             timeout_seconds=float(app["registration_timeout_seconds"]),
         )
-
-
-def laplacian_variance(face_rgb: np.ndarray) -> float:
-    """Sharpness of a face crop: variance of the Laplacian of its grey image (low = blurry)."""
-    gray = cv2.cvtColor(face_rgb, cv2.COLOR_RGB2GRAY)
-    return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
 
 def check_registration_sample(face: FaceResult, min_det_score: float, min_sharpness: float) -> str | None:
