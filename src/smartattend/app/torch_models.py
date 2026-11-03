@@ -8,7 +8,6 @@ functions, so importing this module never needs it.
 from __future__ import annotations
 
 import json
-import logging
 from pathlib import Path
 from typing import Any
 
@@ -16,8 +15,6 @@ import numpy as np
 from PIL import Image
 
 from smartattend.common.interfaces import FaceEmbedder
-
-logger = logging.getLogger(__name__)
 
 # Recognition training normalisation (recognition/dataset.py build_eval_transform)
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
@@ -59,14 +56,15 @@ class TorchFaceEmbedder(FaceEmbedder):
             raise ValueError(f"{weights.name} is a full training checkpoint; use the *_best.pth embedder weights")
         meta_path = weights.with_suffix(".json")
         meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
-        if not meta:
-            logger.warning("No %s next to the weights: using recognition settings from config.yaml", meta_path.name)
+        # Shown on screen by models_loader: a wrong remove_maxpool still loads but gives meaningless embeddings
+        self.warning = None if meta else (f"no {meta_path.name} next to the weights - using config.yaml settings; "
+                                          "copy it from Drive")
         self.input_size = int(meta.get("input_size", cfg_rec["input_size"]))
         self.model = EmbeddingNet(
             backbone=meta.get("backbone", cfg_rec["backbone"]),
             emb_dim=int(meta.get("emb_dim", cfg_rec["embedding_dim"])),
             pretrained=False,
-            remove_maxpool=bool(meta.get("remove_maxpool", False)),
+            remove_maxpool=bool(meta.get("remove_maxpool", cfg_rec["remove_maxpool"])),
         )
         self.model.load_state_dict(state)
         self.model.eval()

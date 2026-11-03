@@ -8,10 +8,12 @@ tracker; the emotion cache and the attendance decision (section 4.5) are kept pe
 
 from __future__ import annotations
 
+import csv
 import logging
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable
 
 import numpy as np
@@ -56,6 +58,7 @@ class FaceResult:
     checked_in_at: datetime | None = None  # this employee's check-in, while inside the cooldown
     new_checkin: bool = False  # True only on the frame a check-in was logged for this track
     unclear: bool = False  # crop failed the recognition quality gate: not identified on this frame
+    closest: tuple[str, float] | None = None  # (name, score) of the nearest registered person, even if rejected
 
     @property
     def status(self) -> str:
@@ -82,6 +85,7 @@ class Pipeline:
         clock: Callable[[], datetime] = datetime.now,
         min_det_score: float = 0.0,
         min_sharpness: float = 0.0,
+        debug_csv: str | Path | None = None,
     ):
         self.detector = detector
         self.liveness = liveness
@@ -99,6 +103,7 @@ class Pipeline:
         self._emotion_cache: dict[int, EmotionResult] = {}  # last emotion per track, reused on skipped frames
         self.warnings: list[str] = []  # model-loading problems shown in the GUI (set by build_pipeline)
         self.timings: dict[str, float] = {}  # ms per stage on the last frame, for FPS tuning (section 4.7)
+        self._csv = _ScoreLog(debug_csv) if debug_csv else None  # per-face scores for threshold tuning (#22)
 
     def __call__(self, frame_idx: int, frame_bgr: np.ndarray) -> list[FaceResult]:
         timings = dict.fromkeys(("detection", "liveness", "recognition", "emotion"), 0.0)
@@ -130,10 +135,10 @@ class Pipeline:
 
             t = time.perf_counter()
             embedding = self.embedder.embed(det.face)  # always computed: registration reuses it
-            unclear = det.score < self.min_det_score or (
-                self.min_sharpness > 0 and laplacian_variance(det.face) <= self.min_sharpness
-            )
-            employee_id, name, match_score = (None, None, None) if unclear else self.gallery.identify(embedding)
+            sharpness = laplacian_variance(det.face) if self.min_sharpness > 0 or self._csv else None
+            unclear = det.score < self.min_det_score or (self.min_sharpness > 0 and sharpness <= self.min_sharpness)
+            ranked = self.gallery.rank(embedding)
+            employee_id, name, match_score = (None, None, None) if unclear else self.gallery.decide(ranked)
             timings["recognition"] += _ms_since(t)
 
             t = time.perf_counter()
@@ -153,9 +158,12 @@ class Pipeline:
                 embedding=embedding,
                 track_id=track_id,
                 unclear=unclear,
+                closest=(ranked[0][2], ranked[0][0]) if ranked else None,
             )
             if self.attendance is not None:
                 self._decide_attendance(result, now)
+            if self._csv is not None:
+                self._csv.write(now, result, ranked, sharpness)
             results.append(result)
 
         self.timings = timings
@@ -163,6 +171,12 @@ class Pipeline:
 
     def _decide_attendance(self, result: FaceResult, now: datetime) -> None:
         frame_id = result.employee_id  # this frame's own match, before smoothing
+        # A newcomer can inherit a track (IoU) from the person who just left or stood behind them:
+        # once the face stops matching the track's identity for a few frames, the track starts over
+        previous = self.attendance.voted_identity(result.track_id)
+        if previous is not None and not result.unclear:
+            mismatched = self.gallery.score_of(previous, result.embedding) < self.gallery.min_score
+            self.attendance.note_mismatch(result.track_id, mismatched)
         logged = self.attendance.update(result.track_id, True, frame_id, now)
         if logged is not None:
             if self.attendance_db is not None:
@@ -192,6 +206,8 @@ class Pipeline:
     def close(self) -> None:
         if hasattr(self.detector, "close"):
             self.detector.close()
+        if self._csv is not None:
+            self._csv.close()
         if self.attendance_db is not None:
             self.attendance_db.close()
 
@@ -218,9 +234,38 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
         attendance_db=attendance_db,
         min_det_score=float(rec["min_det_score"]),
         min_sharpness=float(rec["min_sharpness"]),
+        debug_csv=resolve(app["debug_scores_csv"]) if app["debug_scores_csv"] else None,
     )
     pipeline.warnings = models.warnings
     return pipeline
+
+
+class _ScoreLog:
+    """Appends one CSV row per face per frame: the raw scores behind each decision (app.debug_scores_csv)."""
+
+    HEADER = ("time", "track_id", "best_id", "best_score", "second_score", "det_score", "sharpness", "shown_id")
+
+    def __init__(self, path: str | Path):
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new = not path.exists() or path.stat().st_size == 0
+        self._file = open(path, "a", newline="", encoding="utf-8")
+        self._writer = csv.writer(self._file)
+        if new:
+            self._writer.writerow(self.HEADER)
+
+    def write(self, now: datetime, face: FaceResult, ranked: list, sharpness: float | None) -> None:
+        best = ranked[0] if ranked else (None, None, None)
+        second = ranked[1][0] if len(ranked) > 1 else None
+        self._writer.writerow([now.isoformat(timespec="milliseconds"), face.track_id, best[1], _r(best[0]),
+                               _r(second), _r(face.det_score), _r(sharpness), face.employee_id])
+
+    def close(self) -> None:
+        self._file.close()
+
+
+def _r(x: float | None) -> float | None:
+    return None if x is None else round(float(x), 4)
 
 
 def _ms_since(start: float) -> float:

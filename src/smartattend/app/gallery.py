@@ -54,15 +54,19 @@ class InMemoryGallery:
         person = self._people.get(employee_id)
         return self._score(person[1], embedding) if person else None
 
-    def identify(self, embedding: np.ndarray) -> tuple[str | None, str | None, float | None]:
-        """(employee_id, name, score) of the best person, or (None, None, score) if rejected.
-
-        Rejected when the best score is below the threshold, or when the second-best person
-        is closer than `min_margin` (ambiguous between two people).
-        """
+    def rank(self, embedding: np.ndarray) -> list[tuple[float, str, str]]:
+        """(score, employee_id, name) of every person, best first."""
         with self._lock:
-            ranked = sorted(((self._score(s, embedding), pid, name) for pid, (name, s) in self._people.items()),
-                            reverse=True)
+            return sorted(((self._score(s, embedding), pid, name) for pid, (name, s) in self._people.items()),
+                          reverse=True)
+
+    def identify(self, embedding: np.ndarray) -> tuple[str | None, str | None, float | None]:
+        """(employee_id, name, score) of the best person, or (None, None, score) if rejected."""
+        return self.decide(self.rank(embedding))
+
+    def decide(self, ranked: list[tuple[float, str, str]]) -> tuple[str | None, str | None, float | None]:
+        """Accept the top of a rank() list, unless its score is below the threshold or the
+        second-best person is closer than `min_margin` (ambiguous between two people)."""
         if not ranked:
             return None, None, None
         score, employee_id, name = ranked[0]

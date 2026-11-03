@@ -159,6 +159,8 @@ class MainWindow(QMainWindow):
                 name = face.name
                 if face.status == "known":
                     id_text = f"ID: {face.employee_id}  ({face.match_score:.2f})"
+                elif face.closest is not None:  # lets the webcam test read a stranger's score (#22)
+                    id_text = f"Closest: {face.closest[0]} ({face.closest[1]:.2f})"
                 if face.emotion is not None:
                     emotion = f"Emotion: {face.emotion.label} ({float(face.emotion.probs.max()):.2f})"
                 if face.checked_in_at is not None:

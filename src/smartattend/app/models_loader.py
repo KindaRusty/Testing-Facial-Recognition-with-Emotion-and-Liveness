@@ -41,6 +41,9 @@ def _load_or_dummy(module: str, weights: str, factory: Callable[[Path], Any] | N
         try:
             model = factory(path)
             logger.info("%s: loaded %s", module, weights)
+            if getattr(model, "warning", None):
+                warnings.append(f"{module}: {model.warning}")
+                logger.warning(warnings[-1])
             return model
         except Exception as exc:  # a broken file must not stop the demo: fall back, but loudly
             logger.exception("%s: could not load %s", module, weights)

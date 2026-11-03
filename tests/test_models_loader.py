@@ -150,3 +150,16 @@ def test_build_pipeline_exposes_loader_warnings(real_cfg, tmp_path):
         assert pipeline(0, frame) == []  # no face in a black frame, but the whole chain runs
     finally:
         pipeline.close()
+
+
+def test_missing_json_falls_back_to_config_and_warns_on_screen(weights_dir, real_cfg, tmp_path, face):
+    """Without softmax_best.json the model must still match training (remove_maxpool) and say so in the GUI."""
+    import shutil
+
+    shutil.copy(weights_dir / "softmax_best.pth", tmp_path / "softmax_best.pth")  # no .json next to it
+    real_cfg["recognition"]["weights"] = str(tmp_path / "softmax_best.pth")
+    models = load_models(real_cfg)
+    assert isinstance(models.embedder, TorchFaceEmbedder)
+    with_json = TorchFaceEmbedder(weights_dir / "softmax_best.pth", load_config()["recognition"])
+    np.testing.assert_allclose(models.embedder.embed(face), with_json.embed(face), atol=1e-5)
+    assert any(w.startswith("Recognition: no softmax_best.json") for w in models.warnings)
