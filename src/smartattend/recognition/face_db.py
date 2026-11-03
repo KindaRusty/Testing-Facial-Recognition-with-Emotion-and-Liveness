@@ -1,0 +1,168 @@
+"""Face database: enroll, identify, duplicate check (Member 1).
+
+Shares one SQLite file with the attendance tables (Member 4); this module only
+touches `employees` and `embeddings`. Only embeddings are stored, never face
+images (privacy note for the report).
+
+Matching uses smartattend.common.metrics.similarity_score, the same function the
+ROC evaluation uses, so a threshold chosen from recognition_auc.csv works here.
+`threshold` is in the natural unit of the metric, exactly as written in
+recognition_auc.csv: a cosine similarity (accept if >= threshold) or a euclidean
+distance (accept if <= threshold). Scores returned by identify() are always
+"higher = more similar" (euclidean is a negative distance).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+from pathlib import Path
+
+import numpy as np
+
+from smartattend.common.interfaces import EMBEDDING_DIM
+from smartattend.common.metrics import l2_normalize, similarity_score
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS employees (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_code TEXT UNIQUE NOT NULL,
+    name          TEXT NOT NULL,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS embeddings (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    vector      BLOB NOT NULL,                -- np.float32(512).tobytes()
+    is_template INTEGER NOT NULL DEFAULT 0    -- 1 = averaged template used for matching
+);
+CREATE INDEX IF NOT EXISTS idx_embeddings_employee ON embeddings(employee_id);
+"""
+
+
+class FaceDatabase:
+    def __init__(self, db_path: str | Path, *, threshold: float, metric: str = "cosine"):
+        # `threshold` has no default on purpose: it must come from configs/config.yaml
+        # (recognition.threshold, set from recognition_auc.csv), never be hard-coded.
+        if metric not in ("cosine", "euclidean"):
+            raise ValueError(f"Unknown metric: {metric!r}")
+        self.metric = metric
+        self.threshold = threshold
+        # Lowest accepted score on the "higher = more similar" scale.
+        self._min_score = threshold if metric == "cosine" else -threshold
+        db_path = Path(db_path)
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        # The GUI and the model thread may both use the database, so guard it with a lock.
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
+        self._conn.execute("PRAGMA foreign_keys = ON")
+        self._conn.executescript(SCHEMA)
+        self._conn.commit()
+        self._codes: list[str] = []
+        self._templates = np.zeros((0, EMBEDDING_DIM), dtype=np.float32)
+        self._reload()
+
+    @classmethod
+    def from_config(cls, cfg: dict | None = None) -> "FaceDatabase":
+        """Build the shared database from configs/config.yaml (paths.database, recognition.*)."""
+        from smartattend.common.config import load_config, resolve
+
+        cfg = cfg or load_config()
+        rec = cfg["recognition"]
+        return cls(resolve(cfg["paths"]["database"]), threshold=rec["threshold"], metric=rec["metric"])
+
+    # ------------------------------------------------------------------ #
+    def _reload(self) -> None:
+        """Cache every template in memory so identify() is one matrix operation."""
+        rows = self._conn.execute(
+            "SELECT e.employee_code, m.vector FROM embeddings m "
+            "JOIN employees e ON e.id = m.employee_id WHERE m.is_template = 1 ORDER BY e.id"
+        ).fetchall()
+        self._codes = [code for code, _ in rows]
+        if rows:
+            self._templates = np.stack([np.frombuffer(blob, dtype=np.float32) for _, blob in rows])
+        else:
+            self._templates = np.zeros((0, EMBEDDING_DIM), dtype=np.float32)
+
+    @staticmethod
+    def _stack(embeddings: list[np.ndarray]) -> np.ndarray:
+        if not embeddings:
+            raise ValueError("At least one embedding is required")
+        arr = np.stack([np.asarray(e, dtype=np.float32).reshape(-1) for e in embeddings])
+        if arr.shape[1] != EMBEDDING_DIM:
+            raise ValueError(f"Embeddings must have {EMBEDDING_DIM} values, got {arr.shape[1]}")
+        return l2_normalize(arr).astype(np.float32)
+
+    @staticmethod
+    def _template(samples: np.ndarray) -> np.ndarray:
+        """Re-normalised mean of the samples: averaging several shots reduces noise."""
+        return l2_normalize(samples.mean(axis=0)).astype(np.float32)
+
+    # ------------------------------------------------------------------ #
+    def enroll(self, employee_code: str, name: str, embeddings: list[np.ndarray]) -> int:
+        """Store all samples plus their re-normalised mean as the matching template.
+
+        Returns the new employee id. Raises ValueError if the code already exists.
+        """
+        samples = self._stack(embeddings)
+        template = self._template(samples)
+        with self._lock:
+            try:
+                # `with self._conn` commits on success and rolls everything back on error,
+                # so a failed enroll never leaves a half-written employee behind.
+                with self._conn:
+                    cur = self._conn.execute(
+                        "INSERT INTO employees (employee_code, name) VALUES (?, ?)", (employee_code, name)
+                    )
+                    employee_id = cur.lastrowid
+                    self._conn.executemany(
+                        "INSERT INTO embeddings (employee_id, vector, is_template) VALUES (?, ?, 0)",
+                        [(employee_id, s.tobytes()) for s in samples],
+                    )
+                    self._conn.execute(
+                        "INSERT INTO embeddings (employee_id, vector, is_template) VALUES (?, ?, 1)",
+                        (employee_id, template.tobytes()),
+                    )
+            except sqlite3.IntegrityError as exc:
+                raise ValueError(f"Employee code {employee_code!r} is already enrolled") from exc
+            self._reload()
+        return employee_id
+
+    def identify(self, embedding: np.ndarray) -> tuple[str | None, float]:
+        """Return (employee_code, score) of the best match, or (None, score) below the threshold.
+
+        score is "higher = more similar" (negative distance for euclidean). With an
+        empty database the result is (None, -inf).
+        """
+        emb = self._stack([embedding])[0]
+        with self._lock:
+            if not self._codes:
+                return None, float("-inf")
+            scores = similarity_score(self._templates, emb[None, :], self.metric)
+            best = int(np.argmax(scores))
+            score = float(scores[best])
+            return (self._codes[best] if score >= self._min_score else None), score
+
+    def find_duplicate(self, embeddings: list[np.ndarray]) -> str | None:
+        """Return the code of an existing employee that already matches these samples, if any."""
+        template = self._template(self._stack(embeddings))
+        code, _ = self.identify(template)
+        return code
+
+    # ------------------------------------------------------------------ #
+    def delete(self, employee_code: str) -> bool:
+        """Remove an employee and their embeddings. Returns True if someone was removed."""
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM employees WHERE employee_code = ?", (employee_code,))
+            self._conn.commit()
+            self._reload()
+            return cur.rowcount > 0
+
+    def list_employees(self) -> list[tuple[str, str]]:
+        """(employee_code, name) of everyone enrolled."""
+        with self._lock:
+            return self._conn.execute("SELECT employee_code, name FROM employees ORDER BY id").fetchall()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
