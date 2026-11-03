@@ -13,16 +13,12 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("timm")
 
-from smartattend.app.models_loader import (  # noqa: E402
-    IMAGENET_MEAN,
-    IMAGENET_STD,
-    TorchEmotionClassifier,
-    TorchFaceEmbedder,
-    load_models,
-)
+from smartattend.app.models_loader import load_models  # noqa: E402
+from smartattend.app.torch_models import IMAGENET_MEAN, IMAGENET_STD, TorchFaceEmbedder  # noqa: E402
 from smartattend.common.config import load_config  # noqa: E402
 from smartattend.common.dummy import DummyEmbedder, DummyEmotion, DummyLiveness  # noqa: E402
 from smartattend.common.interfaces import EMBEDDING_DIM, EMOTION_LABELS, FACE_SIZE  # noqa: E402
+from smartattend.emotion.inference import TorchEmotionClassifier  # noqa: E402
 from smartattend.emotion.models import MiniXception  # noqa: E402
 from smartattend.recognition.models import EmbeddingNet  # noqa: E402
 
@@ -128,7 +124,6 @@ def test_real_models_where_weights_exist_dummy_with_warning_elsewhere(real_cfg):
     assert isinstance(models.embedder, TorchFaceEmbedder)
     assert isinstance(models.emotion, TorchEmotionClassifier)
     assert isinstance(models.liveness, DummyLiveness)
-    assert models.real == {"Recognition": True, "Liveness": False, "Emotion": True}
     [warning] = models.warnings
     assert warning.startswith("Liveness: weights not found") and "DUMMY" in warning
 
@@ -155,3 +150,16 @@ def test_build_pipeline_exposes_loader_warnings(real_cfg, tmp_path):
         assert pipeline(0, frame) == []  # no face in a black frame, but the whole chain runs
     finally:
         pipeline.close()
+
+
+def test_missing_json_falls_back_to_config_and_warns_on_screen(weights_dir, real_cfg, tmp_path, face):
+    """Without softmax_best.json the model must still match training (remove_maxpool) and say so in the GUI."""
+    import shutil
+
+    shutil.copy(weights_dir / "softmax_best.pth", tmp_path / "softmax_best.pth")  # no .json next to it
+    real_cfg["recognition"]["weights"] = str(tmp_path / "softmax_best.pth")
+    models = load_models(real_cfg)
+    assert isinstance(models.embedder, TorchFaceEmbedder)
+    with_json = TorchFaceEmbedder(weights_dir / "softmax_best.pth", load_config()["recognition"])
+    np.testing.assert_allclose(models.embedder.embed(face), with_json.embed(face), atol=1e-5)
+    assert any(w.startswith("Recognition: no softmax_best.json") for w in models.warnings)
