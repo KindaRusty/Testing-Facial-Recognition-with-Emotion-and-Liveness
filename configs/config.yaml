@@ -6,7 +6,6 @@ paths:
   weights_root: weights
   results_root: results
   database: app_data/smartattend.db
-  unknown_snapshots: app_data/unknown
 
 face:                 # Member 1 - detection/alignment
   size: 112          # side length of the aligned RGB face crop returned by the detector
@@ -56,4 +55,3 @@ app:                  # Member 4 - pipeline integration + GUI
   registration_capture_seconds: 3   # spread the photos over this many seconds (small head turns)
   registration_timeout_seconds: 20  # give up if not enough good photos arrive within this time
   unknown_banner_seconds: 2         # show the "Unknown person" banner after an unmatched REAL face stays this long
-  unknown_alert_count: 3            # unknown visitor seen >= N times -> raise an alert (Member 4 innovation)

@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from smartattend.app.pipeline import UNCLEAR, UNKNOWN, InMemoryGallery, Pipeline
+from smartattend.app.gallery import InMemoryGallery
+from smartattend.app.pipeline import UNCLEAR, UNKNOWN, Pipeline
 from smartattend.common.dummy import DummyEmbedder, DummyEmotion, DummyLiveness
 from smartattend.common.interfaces import FACE_SIZE, DetectedFace, LivenessResult
 

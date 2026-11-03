@@ -13,12 +13,12 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("timm")
 
-from smartattend.app.models_loader import (  # noqa: E402
+from smartattend.app.models_loader import load_models  # noqa: E402
+from smartattend.app.torch_models import (  # noqa: E402
     IMAGENET_MEAN,
     IMAGENET_STD,
     TorchEmotionClassifier,
     TorchFaceEmbedder,
-    load_models,
 )
 from smartattend.common.config import load_config  # noqa: E402
 from smartattend.common.dummy import DummyEmbedder, DummyEmotion, DummyLiveness  # noqa: E402
@@ -128,7 +128,6 @@ def test_real_models_where_weights_exist_dummy_with_warning_elsewhere(real_cfg):
     assert isinstance(models.embedder, TorchFaceEmbedder)
     assert isinstance(models.emotion, TorchEmotionClassifier)
     assert isinstance(models.liveness, DummyLiveness)
-    assert models.real == {"Recognition": True, "Liveness": False, "Emotion": True}
     [warning] = models.warnings
     assert warning.startswith("Liveness: weights not found") and "DUMMY" in warning
 

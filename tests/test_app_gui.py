@@ -135,7 +135,7 @@ def test_main_window_shows_checkin_and_today_list(app):
     from datetime import datetime
 
     from smartattend.app.attendance_db import AttendanceDB
-    from smartattend.app.pipeline import InMemoryGallery
+    from smartattend.app.gallery import InMemoryGallery
     from smartattend.common.dummy import DummyEmbedder
 
     class FakePipeline:

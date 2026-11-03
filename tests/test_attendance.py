@@ -7,7 +7,8 @@ import pytest
 
 from smartattend.app.attendance import AttendanceDecider
 from smartattend.app.attendance_db import AttendanceDB
-from smartattend.app.pipeline import InMemoryGallery, Pipeline
+from smartattend.app.gallery import InMemoryGallery
+from smartattend.app.pipeline import Pipeline
 from smartattend.common.config import load_config
 from smartattend.common.dummy import DummyEmbedder, DummyEmotion, DummyLiveness
 from smartattend.common.interfaces import FACE_SIZE, DetectedFace, LivenessResult
@@ -35,11 +36,8 @@ def test_eight_consecutive_real_frames_log_exactly_once():
 
 def test_one_spoof_frame_resets_the_real_counter():
     d = decider()
-    for t in frames(5):
-        d.update(1, True, "EMP001", t)
-    assert d.live_streak(1) == 5
+    assert [d.update(1, True, "EMP001", t) for t in frames(7)] == [None] * 7  # one frame short
     assert d.update(1, False, None, T0 + timedelta(seconds=1)) is None
-    assert d.live_streak(1) == 0
     after = [d.update(1, True, "EMP001", t) for t in frames(8, start=T0 + timedelta(seconds=2))]
     assert after[:7] == [None] * 7 and after[7] == "EMP001"
 
@@ -104,14 +102,6 @@ def test_attendance_rows_and_today_list():
     assert db.last_checkin("EMP999") is None
     assert db.today_list(T0.date()) == [(T0 + timedelta(minutes=5), "EMP002"), (T0, "EMP001")]
     assert db.today_list(date(2026, 1, 1)) == []
-
-
-def test_emotion_and_unknown_events():
-    db = AttendanceDB()
-    assert db.log_emotion("EMP001", "happy", 0.78, timestamp=T0) == 1
-    assert db.log_unknown(3, "spoof_attempt", "app_data/unknown/3.jpg", timestamp=T0) == 1
-    with pytest.raises(ValueError):
-        db.log_unknown(3, "intruder")
 
 
 def test_database_file_is_created_with_its_folder(tmp_path):

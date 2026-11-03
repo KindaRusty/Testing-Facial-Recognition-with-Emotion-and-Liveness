@@ -92,10 +92,6 @@ class AttendanceDecider:
             return None
         return counts[0][0]
 
-    def live_streak(self, track_id: int) -> int:
-        state = self._tracks.get(track_id)
-        return state.live_streak if state else 0
-
     def forget(self, track_id: int) -> None:
         """Drop the state of a track that left the frame."""
         self._tracks.pop(track_id, None)
