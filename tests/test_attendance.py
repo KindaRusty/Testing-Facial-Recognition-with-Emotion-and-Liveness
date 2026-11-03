@@ -179,3 +179,62 @@ def test_pipeline_spoof_frame_delays_the_checkin():
     assert results[5].status == "spoof" and results[5].track_id == results[0].track_id
     assert [i for i, r in enumerate(results) if r.new_checkin] == [5 + 8]
     assert len(db.today_list(T0.date())) == 1
+
+
+# ---- Smoothed on-screen label (group A4) ---------------------------------------------------
+
+def test_voted_identity_needs_the_vote_quorum():
+    d = decider()
+    for t in frames(4):
+        d.update(1, True, "EMP001", t)
+    assert d.voted_identity(1) is None  # 4 of 5 votes
+    d.update(1, True, "EMP001", T0 + timedelta(seconds=1))
+    assert d.voted_identity(1) == "EMP001"
+    assert d.voted_identity(99) is None  # unknown track
+
+
+class SwitchingEmbedder(DummyEmbedder):
+    """Embeds frame i as `script[i]` - lets a test inject a one-frame misidentification."""
+
+    def __init__(self, script):
+        super().__init__()
+        self.script = iter(script)
+
+    def embed(self, face):
+        return next(self.script)
+
+
+def test_label_follows_the_vote_not_a_single_frame():
+    a, b = np.eye(4, dtype=np.float32)[0], np.eye(4, dtype=np.float32)[1]
+    gallery = InMemoryGallery("cosine", 0.5)
+    gallery.enroll("EMP001", "Alice", [a])
+    gallery.enroll("EMP002", "Bob", [b])
+    script = [a] * 6 + [b] + [a] * 3  # frame 6 alone looks like Bob
+    clock = iter(frames(20))
+    crop = np.zeros((FACE_SIZE, FACE_SIZE, 3), dtype=np.uint8)
+    pipeline = Pipeline(
+        MovingDetector(crop), DummyLiveness(), SwitchingEmbedder(script), DummyEmotion(), gallery,
+        attendance=decider(), clock=lambda: next(clock),
+    )
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    results = [pipeline(i, frame)[0] for i in range(len(script))]
+    assert [r.name for r in results[:4]] == ["Unknown"] * 4  # no quorum yet
+    assert results[4].name == "Alice"
+    assert results[6].name == "Alice" and results[6].employee_id == "EMP001"  # Bob's frame is outvoted
+    assert results[6].match_score == pytest.approx(0.0, abs=1e-5)  # score shown is Alice's on that frame
+
+
+def test_stranger_one_lucky_frame_stays_unknown():
+    a, stranger = np.eye(4, dtype=np.float32)[0], np.eye(4, dtype=np.float32)[2]
+    gallery = InMemoryGallery("cosine", 0.5)
+    gallery.enroll("EMP001", "Alice", [a])
+    script = [stranger] * 3 + [a] + [stranger] * 4
+    clock = iter(frames(20))
+    crop = np.zeros((FACE_SIZE, FACE_SIZE, 3), dtype=np.uint8)
+    pipeline = Pipeline(
+        MovingDetector(crop), DummyLiveness(), SwitchingEmbedder(script), DummyEmotion(), gallery,
+        attendance=decider(), clock=lambda: next(clock),
+    )
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    results = [pipeline(i, frame)[0] for i in range(len(script))]
+    assert all(r.status == "unknown" for r in results)

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable
 
+import cv2
 import numpy as np
 
 from smartattend.common.interfaces import (
@@ -36,6 +37,7 @@ from .tracker import IoUTracker
 logger = logging.getLogger(__name__)
 
 UNKNOWN = "Unknown"
+UNCLEAR = "Face unclear"  # shown instead of a guess when the crop is too blurry or uncertain
 
 
 @dataclass
@@ -56,6 +58,7 @@ class FaceResult:
     track_id: int | None = None  # same person across frames (IoU tracker)
     checked_in_at: datetime | None = None  # this employee's check-in, while inside the cooldown
     new_checkin: bool = False  # True only on the frame a check-in was logged for this track
+    unclear: bool = False  # crop failed the recognition quality gate: not identified on this frame
 
     @property
     def status(self) -> str:
@@ -68,18 +71,25 @@ class FaceResult:
 class InMemoryGallery:
     """Stand-in for Hung's FaceDatabase (issue #20): same enroll/identify/find_duplicate idea, no SQLite.
 
+    Every registration sample is kept (no averaging): a person's score is the mean of their
+    `top_k` best sample scores, so one frontal sample is not blurred by the head-turn samples.
+    A match also needs a `min_margin` lead over the second-best PERSON, which stops one face
+    from flipping between two similar-looking employees.
+
     Replace with FaceDatabase once it lands. The app calls identify() (video thread) and
     find_duplicate() / enroll() / `in` (GUI thread), so every method takes the same lock.
     """
 
-    def __init__(self, metric: str = "cosine", threshold: float = 0.45):
+    def __init__(self, metric: str = "cosine", threshold: float = 0.45, top_k: int = 1, min_margin: float = 0.0):
         self.metric = metric
         # similarity_score is "higher = more similar" for both metrics (euclidean -> -distance),
         # so a distance threshold from the ROC curve is negated to compare the same way
         self.min_score = threshold if metric == "cosine" else -threshold
+        self.top_k = max(1, int(top_k))
+        self.min_margin = float(min_margin)
         self._ids: list[str] = []
         self._names: list[str] = []
-        self._templates: list[np.ndarray] = []
+        self._samples: list[np.ndarray] = []  # one (n_samples, dim) matrix per person
         self._lock = threading.Lock()
 
     def __len__(self) -> int:
@@ -94,34 +104,57 @@ class InMemoryGallery:
             return self._names[self._ids.index(employee_id)] if employee_id in self._ids else None
 
     def enroll(self, employee_id: str, name: str, embeddings: list[np.ndarray]) -> None:
-        """Store the mean of the registration embeddings as the person's template."""
+        """Store every registration embedding (L2-normalised) for this person."""
         if not embeddings:
             raise ValueError("enroll() needs at least one embedding")
-        template = _template(embeddings)
+        samples = l2_normalize(np.stack(embeddings)).astype(np.float32)
         with self._lock:
             if employee_id in self._ids:
                 raise ValueError(f"Employee ID {employee_id!r} is already registered")
             self._ids.append(employee_id)
             self._names.append(name)
-            self._templates.append(template)
+            self._samples.append(samples)
+
+    def _person_scores(self, embedding: np.ndarray) -> np.ndarray:
+        """Score of every person (caller holds the lock): mean of their top_k sample scores."""
+        query = embedding[None, :]
+        scores = []
+        for samples in self._samples:
+            per_sample = np.sort(similarity_score(samples, query, self.metric))[::-1]
+            scores.append(float(np.mean(per_sample[: self.top_k])))
+        return np.asarray(scores)
+
+    def score_of(self, employee_id: str, embedding: np.ndarray) -> float | None:
+        """This frame's score against one person, e.g. the vote winner shown in the GUI."""
+        with self._lock:
+            if employee_id not in self._ids:
+                return None
+            return float(self._person_scores(embedding)[self._ids.index(employee_id)])
 
     def identify(self, embedding: np.ndarray) -> tuple[str | None, str | None, float | None]:
-        """Return (employee_id, name, score) of the best match, or (None, None, score) below threshold."""
+        """Return (employee_id, name, score) of the best match, or (None, None, score) if rejected.
+
+        Rejected when the best score is below the threshold, or when the second-best person
+        is closer than `min_margin` (ambiguous between two people).
+        """
         with self._lock:
-            if not self._templates:
+            if not self._samples:
                 return None, None, None
-            scores = similarity_score(np.stack(self._templates), embedding[None, :], self.metric)
-            best = int(np.argmax(scores))
+            scores = self._person_scores(embedding)
+            order = np.argsort(scores)[::-1]
+            best = int(order[0])
             score = float(scores[best])
             if score < self.min_score:
+                return None, None, score
+            if len(order) > 1 and score - float(scores[order[1]]) < self.min_margin:
                 return None, None, score
             return self._ids[best], self._names[best], score
 
     def find_duplicate(self, embeddings: list[np.ndarray]) -> str | None:
         """Return the ID of an already registered person who matches these samples, if any.
 
-        Uses the same mean template and threshold as enroll()/identify(), so "duplicate"
-        means "the app would already recognise this person as X".
+        The new samples' mean is matched with identify(), so "duplicate" means
+        "the app would already recognise this person as X".
         """
         if not embeddings:
             return None
@@ -129,8 +162,14 @@ class InMemoryGallery:
 
 
 def _template(embeddings: list[np.ndarray]) -> np.ndarray:
-    """Re-normalised mean of the samples: the vector stored and compared for one person."""
+    """Re-normalised mean of the samples (used only for the duplicate check)."""
     return l2_normalize(np.mean(np.stack(embeddings), axis=0)).astype(np.float32)
+
+
+def laplacian_variance(face_rgb: np.ndarray) -> float:
+    """Sharpness of a face crop: variance of the Laplacian of its grey image (low = blurry)."""
+    gray = cv2.cvtColor(face_rgb, cv2.COLOR_RGB2GRAY)
+    return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
 
 class Pipeline:
@@ -148,6 +187,8 @@ class Pipeline:
         attendance: AttendanceDecider | None = None,
         attendance_db: AttendanceDB | None = None,
         clock: Callable[[], datetime] = datetime.now,
+        min_det_score: float = 0.0,
+        min_sharpness: float = 0.0,
     ):
         self.detector = detector
         self.liveness = liveness
@@ -159,6 +200,9 @@ class Pipeline:
         self.attendance = attendance  # None: no attendance decisions (e.g. pure pipeline tests)
         self.attendance_db = attendance_db
         self.clock = clock
+        # Recognition quality gate: below either value the face is "unclear", never guessed
+        self.min_det_score = min_det_score
+        self.min_sharpness = min_sharpness
         # Last emotion per track, reused on frames where emotion is skipped
         self._emotion_cache: dict[int, EmotionResult] = {}
         # Problems found while loading models, shown in the GUI (filled by build_pipeline)
@@ -195,8 +239,15 @@ class Pipeline:
                 continue
 
             t = time.perf_counter()
+            # The embedding is always computed (registration reuses it); only matching is gated
             embedding = self.embedder.embed(det.face)
-            employee_id, name, match_score = self.gallery.identify(embedding)
+            unclear = det.score < self.min_det_score or (
+                self.min_sharpness > 0 and laplacian_variance(det.face) <= self.min_sharpness
+            )
+            if unclear:
+                employee_id, name, match_score = None, None, None
+            else:
+                employee_id, name, match_score = self.gallery.identify(embedding)
             timings["recognition"] += _ms_since(t)
 
             t = time.perf_counter()
@@ -208,13 +259,14 @@ class Pipeline:
                 box=det.box,
                 det_score=det.score,
                 liveness=live,
-                name=name or UNKNOWN,
+                name=name or (UNCLEAR if unclear else UNKNOWN),
                 employee_id=employee_id,
                 match_score=match_score,
                 emotion=self._emotion_cache[track_id],
                 face=det.face,
                 embedding=embedding,
                 track_id=track_id,
+                unclear=unclear,
             )
             self._decide_attendance(result, now)
             results.append(result)
@@ -225,20 +277,39 @@ class Pipeline:
     def _decide_attendance(self, result: FaceResult, now: datetime) -> None:
         if self.attendance is None:
             return
-        logged = self.attendance.update(result.track_id, True, result.employee_id, now)
+        frame_id = result.employee_id  # this frame's own match, before smoothing
+        logged = self.attendance.update(result.track_id, True, frame_id, now)
         if logged is not None:
             if self.attendance_db is not None:
                 # The vote winner can differ from this frame's match: only keep the score if it is theirs
                 self.attendance_db.log_attendance(
                     logged,
-                    match_score=result.match_score if logged == result.employee_id else None,
+                    match_score=result.match_score if logged == frame_id else None,
                     liveness_score=result.liveness.score,
                     emotion=result.emotion.label if result.emotion is not None else None,
                     timestamp=now,
                 )
             logger.info("Check-in: %s at %s", logged, now.strftime("%H:%M:%S"))
             result.new_checkin = True
+        self._smooth_identity(result)
         result.checked_in_at = self.attendance.checked_in_at(result.employee_id, now)
+
+    def _smooth_identity(self, result: FaceResult) -> None:
+        """Show the track's vote winner (same rule as the check-in), not this frame's match.
+
+        The label then stops flickering between people, and a single lucky frame of a
+        stranger no longer turns their box green.
+        """
+        winner = self.attendance.voted_identity(result.track_id)
+        if winner == result.employee_id:
+            return
+        result.employee_id = winner
+        if winner is None:
+            result.name = UNCLEAR if result.unclear else UNKNOWN
+            return
+        result.name = self.gallery.name_of(winner) or winner
+        if result.embedding is not None:
+            result.match_score = self.gallery.score_of(winner, result.embedding)
 
     def close(self) -> None:
         close = getattr(self.detector, "close", None)
@@ -263,11 +334,15 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
         liveness=models.liveness,
         embedder=models.embedder,
         emotion=models.emotion,
-        gallery=InMemoryGallery(rec["metric"], rec["threshold"]),
+        gallery=InMemoryGallery(
+            rec["metric"], rec["threshold"], top_k=rec.get("top_k", 1), min_margin=rec.get("min_margin", 0.0)
+        ),
         emotion_every_n=cfg["emotion"]["every_n_frames"],
         tracker=IoUTracker(app["tracker_iou_threshold"], app["tracker_max_missed"]),
         attendance=AttendanceDecider.from_config(cfg, last_checkin=attendance_db.last_checkin),
         attendance_db=attendance_db,
+        min_det_score=float(rec.get("min_det_score", 0.0)),
+        min_sharpness=float(rec.get("min_sharpness", 0.0)),
     )
     pipeline.warnings = models.warnings
     return pipeline

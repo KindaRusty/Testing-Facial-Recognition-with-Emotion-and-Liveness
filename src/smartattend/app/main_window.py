@@ -165,8 +165,9 @@ class MainWindow(QMainWindow):
         if any(r.new_checkin for r in results):
             self.refresh_today()
         # Banner only after an unmatched REAL face has stayed >= unknown_banner_seconds (section 4.4),
-        # and not while the registration dialog is already open
-        unknown_ready = self._unknown_timer.update(any(r.status == "unknown" for r in results), self.clock())
+        # and not while the registration dialog is already open. A "Face unclear" crop is not a stranger.
+        stranger = any(r.status == "unknown" and not getattr(r, "unclear", False) for r in results)
+        unknown_ready = self._unknown_timer.update(stranger, self.clock())
         self.banner.setVisible(unknown_ready and self.register_dialog is None)
 
         pixmap = QPixmap.fromImage(image).scaled(

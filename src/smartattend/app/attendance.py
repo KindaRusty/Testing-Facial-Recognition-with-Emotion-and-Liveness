@@ -58,10 +58,9 @@ class AttendanceDecider:
         if state.live_streak < self.live_frames_required:
             return None
 
-        counts = Counter(v for v in state.votes if v is not None).most_common(1)
-        if not counts or counts[0][1] < self.votes_required:
+        winner = self.voted_identity(track_id)
+        if winner is None:
             return None
-        winner = counts[0][0]
         if self.checked_in_at(winner, now) is not None:
             return None
         self._last[winner] = now
@@ -79,6 +78,19 @@ class AttendanceDecider:
         if last is not None and now - last < timedelta(minutes=self.cooldown_minutes):
             return last
         return None
+
+    def voted_identity(self, track_id: int) -> str | None:
+        """Employee who wins >= votes_required of this track's recent frames, else None.
+
+        Same vote as rule 2, reused for the on-screen label so it does not change every frame.
+        """
+        state = self._tracks.get(track_id)
+        if state is None:
+            return None
+        counts = Counter(v for v in state.votes if v is not None).most_common(1)
+        if not counts or counts[0][1] < self.votes_required:
+            return None
+        return counts[0][0]
 
     def live_streak(self, track_id: int) -> int:
         state = self._tracks.get(track_id)
