@@ -76,6 +76,7 @@ def parse_args(cfg: dict) -> argparse.Namespace:
     p.add_argument("--emb-dim", type=int, default=rec["embedding_dim"])
     p.add_argument("--remove-maxpool", action="store_true", help="drop the ResNet stem maxpool (useful for 64x64)")
     p.add_argument("--no-pretrained", action="store_true", help="skip downloading ImageNet weights")
+    p.add_argument("--init-weights", default=None, help="load embedder weights (e.g. softmax_best.pth) before training")
     p.add_argument("--workers", type=int, default=4, help="use 0 on Windows for quick tests")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--data-root", default=str(data_root / "raw" / "face_kaggle"))
@@ -198,6 +199,10 @@ def main() -> None:
         pretrained=not args.no_pretrained,
         remove_maxpool=args.remove_maxpool,
     )
+    if args.init_weights:
+        embedder.load_state_dict(torch.load(args.init_weights, map_location="cpu"))
+        log.info("Loaded embedder weights from %s", args.init_weights)
+
     if triplet:
         model = embedder.to(device)
         criterion = BatchHardTripletLoss(args.margin)
