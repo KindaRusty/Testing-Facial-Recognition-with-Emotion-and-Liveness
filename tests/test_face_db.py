@@ -5,7 +5,8 @@ import sqlite3
 import numpy as np
 import pytest
 
-from smartattend.common.interfaces import EMBEDDING_DIM
+from smartattend.common.dummy import DummyEmbedder
+from smartattend.common.interfaces import EMBEDDING_DIM, FACE_SIZE
 from smartattend.recognition.face_db import FaceDatabase
 
 
@@ -138,3 +139,40 @@ def test_failed_duplicate_enroll_leaves_first_intact(db, tmp_path):
 def test_threshold_must_come_from_the_caller(tmp_path):
     with pytest.raises(TypeError):
         FaceDatabase(tmp_path / "x.db")
+
+
+# --- end-to-end with DummyEmbedder (what the pipeline uses while use_dummy_models is true) ---
+def _pattern(rng):
+    """A person's 'look': a random 16x16 gray pattern."""
+    return rng.uniform(40, 215, size=(16, 16))
+
+
+def _dummy_face(pattern, rng, noise=8.0):
+    """One webcam-like shot of that person: the pattern upscaled to 112x112 RGB plus pixel noise."""
+    gray = np.kron(pattern, np.ones((FACE_SIZE // 16, FACE_SIZE // 16)))
+    img = gray[..., None] * np.ones(3) + rng.normal(scale=noise, size=(FACE_SIZE, FACE_SIZE, 3))
+    return np.clip(img, 0, 255).astype(np.uint8)
+
+
+def _dummy_shots(embedder, pattern, rng, n=5):
+    return [embedder.embed(_dummy_face(pattern, rng)) for _ in range(n)]
+
+
+def test_dummy_embedder_register_and_reidentify(db):
+    rng = np.random.default_rng(10)
+    embedder = DummyEmbedder()
+    alice, bob = _pattern(rng), _pattern(rng)
+    db.enroll("A001", "Alice", _dummy_shots(embedder, alice, rng))
+    db.enroll("B002", "Bob", _dummy_shots(embedder, bob, rng))
+    assert db.identify(embedder.embed(_dummy_face(alice, rng)))[0] == "A001"
+    assert db.identify(embedder.embed(_dummy_face(bob, rng)))[0] == "B002"
+
+
+def test_dummy_embedder_unknown_person_and_duplicate_check(db):
+    rng = np.random.default_rng(11)
+    embedder = DummyEmbedder()
+    alice, stranger = _pattern(rng), _pattern(rng)
+    db.enroll("A001", "Alice", _dummy_shots(embedder, alice, rng))
+    assert db.identify(embedder.embed(_dummy_face(stranger, rng)))[0] is None
+    assert db.find_duplicate(_dummy_shots(embedder, alice, rng)) == "A001"
+    assert db.find_duplicate(_dummy_shots(embedder, stranger, rng)) is None

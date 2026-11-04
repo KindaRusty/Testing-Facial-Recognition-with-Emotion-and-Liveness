@@ -14,12 +14,12 @@ face:                 # Member 1 - detection/alignment
   min_confidence: 0.6
 
 recognition:          # Member 1 - embedding, face database, matching
-  model: arcface      # softmax | triplet | arcface - pick the one with the best AUC
+  model: triplet      # softmax | triplet | arcface - pick the one with the best AUC
   backbone: resnet18
   embedding_dim: 512
   input_size: 64      # set to the dataset's native resolution after scripts/inspect_face_dataset.py;
                       # the 64x64 detector crop is resized to this inside inference
-  weights: weights/recognition/arcface_best.pth
+  weights: weights/recognition/triplet_v1_auc0.9615.pth
   metric: cosine      # cosine | euclidean
   threshold: 0.45     # PLACEHOLDER - update from the ROC curve (results/tables/recognition_auc.csv)
 
