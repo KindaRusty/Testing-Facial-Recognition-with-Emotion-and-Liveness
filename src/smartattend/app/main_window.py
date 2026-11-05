@@ -25,7 +25,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .dialogs import RegisterDialog
-from .overlay import draw_faces, separator
+from .overlay import BADGE_STYLES, EMOTION_ICON_SIZE, draw_faces, load_emotion_icons, separator
 from .pipeline import FaceResult
 from .registration import DwellTimer, RegistrationSettings
 from .video_thread import ProcessFn, VideoThread
@@ -44,6 +44,7 @@ class MainWindow(QMainWindow):
         self.clock: Callable[[], float] = time.monotonic  # replaced in tests
         self._unknown_timer = DwellTimer(float(cfg["app"]["unknown_banner_seconds"]))
         self.register_dialog: RegisterDialog | None = None
+        self.emotion_icons = load_emotion_icons()
         self.setWindowTitle("SmartAttend")
         self.resize(1000, 640)
         self._build_ui()
@@ -115,14 +116,27 @@ class MainWindow(QMainWindow):
         self.name_label = QLabel("No face")
         self.name_label.setStyleSheet("font-size: 16px; font-weight: bold;")
         self.id_label = QLabel("")
+        # REAL/SPOOF badge (issue #50): green REAL, red SPOOF, grey when there is no face
         self.liveness_label = QLabel("Liveness: --")
+        self.liveness_label.setStyleSheet(BADGE_STYLES["none"])
+        # Emotion icon (assets/emotions, from Bui Tien Hung) next to its label
+        self.emotion_icon = QLabel()
+        self.emotion_icon.setFixedSize(EMOTION_ICON_SIZE, EMOTION_ICON_SIZE)
         self.emotion_label = QLabel("Emotion: --")
+        emotion_row = QHBoxLayout()
+        emotion_row.addWidget(self.emotion_icon)
+        emotion_row.addWidget(self.emotion_label, stretch=1)
         self.status_label = QLabel("")
+        self.status_label.setStyleSheet("font-weight: bold; color: #2e7d32;")
         self.today_label = QLabel("Today (0):")
         self.today_list = QListWidget()
 
-        for widget in (self.name_label, self.id_label, separator(), self.liveness_label, separator(),
-                       self.emotion_label, separator(), self.status_label, self.today_label):
+        for widget in (self.name_label, self.id_label, separator()):
+            layout.addWidget(widget)
+        layout.addWidget(self.liveness_label, alignment=Qt.AlignLeft)
+        layout.addWidget(separator())
+        layout.addLayout(emotion_row)
+        for widget in (separator(), self.status_label, self.today_label):
             layout.addWidget(widget)
         layout.addWidget(self.today_list, stretch=1)
         return panel
@@ -150,9 +164,11 @@ class MainWindow(QMainWindow):
     def _show_face(self, face: FaceResult | None) -> None:
         """Fill the right-hand panel for one face, or reset it when there is none."""
         name, id_text, liveness, emotion, status = "No face", "", "Liveness: --", "Emotion: --", ""
+        badge, icon_label = "none", None
         if face is not None:
             live = face.liveness
-            liveness = f"Liveness: {'REAL' if live.is_real else 'SPOOF'} ({live.score:.2f})"
+            badge = "real" if live.is_real else "spoof"
+            liveness = f"{badge.upper()} ({live.score:.2f})"
             if face.status == "spoof":
                 name = "SPOOF - not recognised"
             else:
@@ -162,12 +178,19 @@ class MainWindow(QMainWindow):
                 elif face.closest is not None:  # lets the webcam test read a stranger's score (#22)
                     id_text = f"Closest: {face.closest[0]} ({face.closest[1]:.2f})"
                 if face.emotion is not None:
-                    emotion = f"Emotion: {face.emotion.label} ({float(face.emotion.probs.max()):.2f})"
+                    icon_label = face.emotion.label
+                    emotion = f"{icon_label.capitalize()} ({float(face.emotion.probs.max()):.2f})"
                 if face.checked_in_at is not None:
                     status = f"✅ Checked in at {face.checked_in_at:%H:%M}"
         for label, text in ((self.name_label, name), (self.id_label, id_text), (self.liveness_label, liveness),
                             (self.emotion_label, emotion), (self.status_label, status)):
             label.setText(text)
+        self.liveness_label.setStyleSheet(BADGE_STYLES[badge])
+        icon = self.emotion_icons.get(icon_label)
+        if icon is None:
+            self.emotion_icon.clear()
+        else:
+            self.emotion_icon.setPixmap(icon)
 
     def refresh_today(self) -> None:
         """Reload today's check-ins (newest first) from the attendance database."""
