@@ -1,5 +1,6 @@
 """Attendance logic, attendance tables and their use in the pipeline (issue #48). No Qt, no camera."""
 
+import sqlite3
 from datetime import date, datetime, timedelta
 
 import numpy as np
@@ -104,6 +105,36 @@ def test_attendance_rows_and_today_list():
     assert db.today_list(date(2026, 1, 1)) == []
 
 
+def test_all_three_tables_of_issue_48_exist():
+    db = AttendanceDB()
+    tables = {name for (name,) in db._query("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert {"attendance", "emotion_log", "unknown_events"} <= tables
+
+
+def test_emotion_log_rows():
+    db = AttendanceDB()
+    row = db.log_emotion("EMP001", "happy", 0.78, timestamp=T0)
+    db.log_emotion("EMP002", "sad", timestamp=T0 + timedelta(seconds=10))
+    assert db._query("SELECT id, employee_id, timestamp, emotion, confidence FROM emotion_log ORDER BY id") == [
+        (row, "EMP001", "2026-11-02 08:30:00", "happy", 0.78),
+        (row + 1, "EMP002", "2026-11-02 08:30:10", "sad", None),
+    ]
+
+
+def test_unknown_events_rows_and_event_type_check(tmp_path):
+    db = AttendanceDB()
+    db.log_unknown(1, "unknown", tmp_path / "visitor_1.jpg", timestamp=T0)
+    db.log_unknown(2, "spoof_attempt", timestamp=T0)
+    assert db._query("SELECT visitor_key, event_type, snapshot_path FROM unknown_events ORDER BY id") == [
+        (1, "unknown", str(tmp_path / "visitor_1.jpg")),
+        (2, "spoof_attempt", None),
+    ]
+    with pytest.raises(ValueError, match="event_type"):
+        db.log_unknown(3, "intruder")
+    with pytest.raises(sqlite3.IntegrityError):  # the table itself refuses other types too
+        db._insert("INSERT INTO unknown_events (visitor_key, timestamp, event_type) VALUES (3, 'x', 'intruder')", ())
+
+
 def test_database_file_is_created_with_its_folder(tmp_path):
     path = tmp_path / "app_data" / "smartattend.db"
     db = AttendanceDB(path)
@@ -137,15 +168,17 @@ class ScriptedLiveness:
         return LivenessResult(is_real=real, score=0.95 if real else 0.05)
 
 
-def build_pipeline_with_attendance(liveness=None):
+def build_pipeline_with_attendance(liveness=None, emotion_log_seconds=0.0, enrolled=True):
     crop = np.random.default_rng(1).integers(0, 256, (FACE_SIZE, FACE_SIZE, 3), dtype=np.uint8)
     gallery = InMemoryGallery("cosine", 0.45)
-    gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(crop)])
+    if enrolled:
+        gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(crop)])
     clock = iter(frames(100))
     db = AttendanceDB()
     pipeline = Pipeline(
         MovingDetector(crop), liveness or DummyLiveness(), DummyEmbedder(), DummyEmotion(), gallery,
         attendance=decider(last_checkin=db.last_checkin), attendance_db=db, clock=lambda: next(clock),
+        emotion_log_seconds=emotion_log_seconds,
     )
     return pipeline, db
 
@@ -169,6 +202,34 @@ def test_pipeline_spoof_frame_delays_the_checkin():
     assert results[5].status == "spoof" and results[5].track_id == results[0].track_id
     assert [i for i, r in enumerate(results) if r.new_checkin] == [5 + 8]
     assert len(db.today_list(T0.date())) == 1
+
+
+# ---- emotion_log written by the pipeline (TV3 plan section 4: at most 1 row / N seconds / person) ----
+
+def _emotion_rows(db):
+    return db._query("SELECT employee_id, timestamp, emotion, confidence FROM emotion_log ORDER BY id")
+
+
+def test_pipeline_logs_the_emotion_of_an_identified_employee_once_per_interval():
+    pipeline, db = build_pipeline_with_attendance(emotion_log_seconds=1.0)
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    results = [pipeline(i, frame)[0] for i in range(20)]  # 2 s at 10 FPS
+    first_known = next(i for i, r in enumerate(results) if r.status == "known")
+    assert first_known == 4  # the 5-of-8 vote: no row while the label is still "Unknown"
+    # rows at 0.4 s and 1.4 s, not one per frame
+    assert _emotion_rows(db) == [("EMP001", "2026-11-02 08:30:00", "neutral", 1.0),
+                                 ("EMP001", "2026-11-02 08:30:01", "neutral", 1.0)]
+
+
+def test_pipeline_does_not_log_emotions_of_strangers_spoofs_or_when_off():
+    stranger, db = build_pipeline_with_attendance(emotion_log_seconds=1.0, enrolled=False)
+    spoof, spoof_db = build_pipeline_with_attendance(ScriptedLiveness(spoof_frames=range(20)), 1.0)
+    off, off_db = build_pipeline_with_attendance(emotion_log_seconds=0)
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    for i in range(20):
+        stranger(i, frame), spoof(i, frame), off(i, frame)
+    assert _emotion_rows(db) == _emotion_rows(spoof_db) == _emotion_rows(off_db) == []
+    assert len(off_db.today_list(T0.date())) == 1  # turning emotion_log off does not touch check-ins
 
 
 # ---- Smoothed on-screen label (group A4) ---------------------------------------------------
