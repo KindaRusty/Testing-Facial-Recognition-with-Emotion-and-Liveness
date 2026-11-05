@@ -239,3 +239,25 @@ def test_box_colours_known_unknown_spoof(app):
     colours = [image.pixelColor(x, 150) for x in (20, 240, 460)]
     assert [(c.red(), c.green(), c.blue()) for c in colours] == [(76, 175, 80), (255, 193, 7), (244, 67, 54)]
     window.close()
+
+
+def test_caption_bar_fits_a_long_name_and_emotion(app):
+    from PyQt5.QtGui import QPainter
+
+    from smartattend.app.overlay import CAPTION_HEIGHT, CAPTION_PADDING, caption, draw_faces
+
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    image = video_thread.bgr_to_qimage(frame)
+    probs = np.eye(len(EMOTION_LABELS), dtype=np.float32)[EMOTION_LABELS.index("surprise")]
+    face = FaceResult(box=(20, 100, 100, 100), det_score=0.9, liveness=LivenessResult(True, 0.9),
+                      name="Alexandra Montgomery", employee_id="EMP042", match_score=0.8,
+                      emotion=EmotionResult("surprise", probs))
+    painter = QPainter(image)
+    text_width = painter.fontMetrics().horizontalAdvance(caption(face))
+    painter.end()
+    assert text_width > 160  # wider than the old fixed bar
+
+    draw_faces(image, [face])
+    right_end = 20 + text_width + 2 * CAPTION_PADDING - 2
+    colour = image.pixelColor(right_end, 100 - CAPTION_HEIGHT // 2)
+    assert (colour.red(), colour.green(), colour.blue()) == (76, 175, 80)  # still inside the green bar

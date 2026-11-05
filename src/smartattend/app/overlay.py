@@ -15,6 +15,7 @@ from .pipeline import FaceResult
 # Box colour per FaceResult.status (TV4 plan section 4.3): green employee, yellow unknown, red SPOOF
 BOX_COLOURS = {"known": QColor(76, 175, 80), "unknown": QColor(255, 193, 7), "spoof": QColor(244, 67, 54)}
 CAPTION_HEIGHT = 20
+CAPTION_PADDING = 4
 
 # Liveness badge in the side panel (issue #50). Darker shades of the box colours, so the
 # white text stays readable (contrast >= 4.5:1); the text says REAL/SPOOF too, not only the colour.
@@ -44,10 +45,13 @@ def draw_faces(image: QImage, results: list[FaceResult]) -> None:
             painter.setPen(QPen(colour, 3))
             painter.drawRect(x, y, w, h)
             # Caption above the box, or inside it when the face touches the top edge
-            bar = QRect(x, y - CAPTION_HEIGHT if y >= CAPTION_HEIGHT else y, max(w, 160), CAPTION_HEIGHT)
+            # The bar is as wide as its text, so "Name | REAL | emotion" is never cut off
+            text = caption(face)
+            width = max(w, painter.fontMetrics().horizontalAdvance(text) + 2 * CAPTION_PADDING)
+            bar = QRect(x, y - CAPTION_HEIGHT if y >= CAPTION_HEIGHT else y, width, CAPTION_HEIGHT)
             painter.fillRect(bar, colour)
             painter.setPen(Qt.black)
-            painter.drawText(bar.adjusted(4, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, caption(face))
+            painter.drawText(bar.adjusted(CAPTION_PADDING, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, text)
     finally:
         painter.end()
 
