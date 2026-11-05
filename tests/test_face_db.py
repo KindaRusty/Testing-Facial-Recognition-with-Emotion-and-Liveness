@@ -136,9 +136,20 @@ def test_failed_duplicate_enroll_leaves_first_intact(db, tmp_path):
     assert db.identify(_shots(alice, rng, n=1)[0])[0] == "A001"
 
 
-def test_threshold_must_come_from_the_caller(tmp_path):
-    with pytest.raises(TypeError):
-        FaceDatabase(tmp_path / "x.db")
+def test_threshold_defaults_to_config(tmp_path):
+    from smartattend.common.config import load_config
+
+    database = FaceDatabase(tmp_path / "x.db")
+    assert database.threshold == load_config()["recognition"]["threshold"]
+    assert database.metric == "cosine"
+    database.close()
+
+
+def test_positional_signature_matches_the_plan(tmp_path):
+    # docs/members/TV1_..., section 3.5: FaceDatabase(db_path, metric="cosine", threshold=...)
+    database = FaceDatabase(tmp_path / "x.db", "euclidean", 1.2)
+    assert database.metric == "euclidean" and database.threshold == 1.2
+    database.close()
 
 
 # --- end-to-end with DummyEmbedder (what the pipeline uses while use_dummy_models is true) ---
