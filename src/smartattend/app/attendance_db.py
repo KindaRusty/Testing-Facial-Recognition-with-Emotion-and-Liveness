@@ -1,6 +1,10 @@
-"""Attendance table (issue #48, TV4 plan section 4.6) in app_data/smartattend.db.
+"""Attendance, emotion and security-event tables (issue #48, TV4 plan section 4.6) in app_data/smartattend.db.
 
 The file is shared with Hung's FaceDatabase, which owns `employees` and `embeddings`.
+- attendance:     one row per check-in (written by the pipeline);
+- emotion_log:    an identified employee's emotion, at most one row per `app.emotion_log_seconds`
+                  (written by the pipeline; read by Bui Tien Hung's trend dashboard, #41);
+- unknown_events: unknown visitors and spoof attempts (Kien's innovation, #53).
 `employee_id` is the employee code ("EMP001") that the gallery returns; no foreign key yet.
 Timestamps are local "YYYY-MM-DD HH:MM:SS", so they sort and compare as text.
 The pipeline writes from the video thread and the window reads from the GUI thread,
@@ -15,6 +19,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+EVENT_TYPES = ("unknown", "spoof_attempt")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS attendance (
@@ -27,6 +32,24 @@ CREATE TABLE IF NOT EXISTS attendance (
 );
 CREATE INDEX IF NOT EXISTS idx_attendance_employee_time ON attendance (employee_id, timestamp);
 CREATE INDEX IF NOT EXISTS idx_attendance_time ON attendance (timestamp);
+
+CREATE TABLE IF NOT EXISTS emotion_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id TEXT NOT NULL,
+    timestamp   TEXT NOT NULL,
+    emotion     TEXT NOT NULL,
+    confidence  REAL
+);
+CREATE INDEX IF NOT EXISTS idx_emotion_employee_time ON emotion_log (employee_id, timestamp);
+
+CREATE TABLE IF NOT EXISTS unknown_events (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    visitor_key   INTEGER NOT NULL,
+    timestamp     TEXT NOT NULL,
+    event_type    TEXT NOT NULL CHECK (event_type IN ('unknown', 'spoof_attempt')),
+    snapshot_path TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_unknown_time ON unknown_events (timestamp);
 """
 
 
@@ -43,9 +66,15 @@ class AttendanceDB:
         with self._lock, self._conn:
             self._conn.executescript(SCHEMA)
 
-    def _query(self, sql: str, params: tuple) -> list[tuple]:
+    def _insert(self, sql: str, params: tuple) -> int:
+        with self._lock, self._conn:
+            return self._conn.execute(sql, params).lastrowid
+
+    def _query(self, sql: str, params: tuple = ()) -> list[tuple]:
         with self._lock:
             return self._conn.execute(sql, params).fetchall()
+
+    # ---- attendance --------------------------------------------------------------------
 
     def log_attendance(
         self,
@@ -56,12 +85,11 @@ class AttendanceDB:
         timestamp: datetime | None = None,
     ) -> int:
         """Insert one check-in and return its row id."""
-        with self._lock, self._conn:
-            return self._conn.execute(
-                "INSERT INTO attendance (employee_id, timestamp, match_score, liveness_score, emotion) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (employee_id, _fmt(timestamp), match_score, liveness_score, emotion),
-            ).lastrowid
+        return self._insert(
+            "INSERT INTO attendance (employee_id, timestamp, match_score, liveness_score, emotion) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (employee_id, _fmt(timestamp), match_score, liveness_score, emotion),
+        )
 
     def last_checkin(self, employee_id: str) -> datetime | None:
         [(last,)] = self._query("SELECT MAX(timestamp) FROM attendance WHERE employee_id = ?", (employee_id,))
@@ -76,6 +104,34 @@ class AttendanceDB:
             (_fmt(start), _fmt(start + timedelta(days=1))),
         )
         return [(datetime.strptime(ts, TIME_FORMAT), employee_id) for ts, employee_id in rows]
+
+    # ---- emotion log (Bui Tien Hung's innovation, #41) -----------------------------------
+
+    def log_emotion(
+        self, employee_id: str, emotion: str, confidence: float | None = None, timestamp: datetime | None = None
+    ) -> int:
+        """Insert one emotion sample of an identified employee and return its row id."""
+        return self._insert(
+            "INSERT INTO emotion_log (employee_id, timestamp, emotion, confidence) VALUES (?, ?, ?, ?)",
+            (employee_id, _fmt(timestamp), emotion, confidence),
+        )
+
+    # ---- security events (Kien's innovation, #53) ----------------------------------------
+
+    def log_unknown(
+        self,
+        visitor_key: int,
+        event_type: str = "unknown",
+        snapshot_path: str | Path | None = None,
+        timestamp: datetime | None = None,
+    ) -> int:
+        """Insert one unknown-visitor or spoof-attempt event and return its row id."""
+        if event_type not in EVENT_TYPES:
+            raise ValueError(f"event_type must be one of {EVENT_TYPES}, got {event_type!r}")
+        return self._insert(
+            "INSERT INTO unknown_events (visitor_key, timestamp, event_type, snapshot_path) VALUES (?, ?, ?, ?)",
+            (int(visitor_key), _fmt(timestamp), event_type, str(snapshot_path) if snapshot_path else None),
+        )
 
     def close(self) -> None:
         with self._lock:

@@ -4,6 +4,7 @@ No Qt here, so it is unit-testable without a window or camera. VideoThread calls
 `pipeline(frame_idx, frame_bgr)` and emits the results to the GUI. Order and SPOOF early stop:
 docs/members/TV4_LEADER_INTEGRATION.md section 4.1. Each face gets a track_id from the IoU
 tracker; the emotion cache and the attendance decision (section 4.5) are kept per track.
+Identified employees' emotions go to the emotion_log table, at most once per `emotion_log_seconds`.
 """
 
 from __future__ import annotations
@@ -86,6 +87,7 @@ class Pipeline:
         min_det_score: float = 0.0,
         min_sharpness: float = 0.0,
         debug_csv: str | Path | None = None,
+        emotion_log_seconds: float = 0.0,
     ):
         self.detector = detector
         self.liveness = liveness
@@ -104,6 +106,9 @@ class Pipeline:
         self.warnings: list[str] = []  # model-loading problems shown in the GUI (set by build_pipeline)
         self.timings: dict[str, float] = {}  # ms per stage on the last frame, for FPS tuning (section 4.7)
         self._csv = _ScoreLog(debug_csv) if debug_csv else None  # per-face scores for threshold tuning (#22)
+        # emotion_log throttle (TV3 plan section 4): one row per employee per N seconds; 0 = off
+        self.emotion_log_seconds = float(emotion_log_seconds)
+        self._emotion_logged_at: dict[str, datetime] = {}
 
     def __call__(self, frame_idx: int, frame_bgr: np.ndarray) -> list[FaceResult]:
         timings = dict.fromkeys(("detection", "liveness", "recognition", "emotion"), 0.0)
@@ -162,6 +167,7 @@ class Pipeline:
             )
             if self.attendance is not None:
                 self._decide_attendance(result, now)
+            self._log_emotion(result, now)
             if self._csv is not None:
                 self._csv.write(now, result, ranked, sharpness)
             results.append(result)
@@ -203,6 +209,18 @@ class Pipeline:
                 result.match_score = self.gallery.score_of(winner, result.embedding)
         result.checked_in_at = self.attendance.checked_in_at(result.employee_id, now)
 
+    def _log_emotion(self, result: FaceResult, now: datetime) -> None:
+        """Store the emotion of an identified (green-box) employee, at most once per emotion_log_seconds."""
+        employee_id = result.employee_id  # already the track's vote winner when attendance is on
+        if employee_id is None or self.attendance_db is None or self.emotion_log_seconds <= 0:
+            return
+        last = self._emotion_logged_at.get(employee_id)
+        if last is not None and (now - last).total_seconds() < self.emotion_log_seconds:
+            return
+        self._emotion_logged_at[employee_id] = now
+        emotion = result.emotion
+        self.attendance_db.log_emotion(employee_id, emotion.label, float(emotion.probs.max()), timestamp=now)
+
     def close(self) -> None:
         if hasattr(self.detector, "close"):
             self.detector.close()
@@ -235,6 +253,7 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
         min_det_score=float(rec["min_det_score"]),
         min_sharpness=float(rec["min_sharpness"]),
         debug_csv=resolve(app["debug_scores_csv"]) if app["debug_scores_csv"] else None,
+        emotion_log_seconds=float(app["emotion_log_seconds"]),
     )
     pipeline.warnings = models.warnings
     return pipeline
