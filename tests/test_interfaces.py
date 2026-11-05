@@ -26,6 +26,40 @@ def test_embedder_contract(embedder, face):
     assert np.isclose(np.linalg.norm(emb), 1.0, atol=1e-4)
 
 
+@pytest.fixture(scope="module")
+def torch_embedder(tmp_path_factory):
+    """TorchFaceEmbedder (issue #21) built from a small randomly initialised model.
+
+    The real weights are not in Git, so the contract is checked on toy weights saved
+    to a temp folder. Imports are inside the fixture so the other tests in this file
+    do not need torch.
+    """
+    torch = pytest.importorskip("torch")
+    import json
+
+    from smartattend.recognition.inference import TorchFaceEmbedder
+    from smartattend.recognition.models import EmbeddingNet
+
+    folder = tmp_path_factory.mktemp("toy_weights")
+    torch.manual_seed(0)
+    net = EmbeddingNet(backbone="resnet18", pretrained=False, remove_maxpool=True)
+    pth = folder / "toy_best.pth"
+    torch.save(net.state_dict(), pth)
+    pth.with_suffix(".json").write_text(
+        json.dumps({"backbone": "resnet18", "emb_dim": EMBEDDING_DIM, "input_size": 64, "remove_maxpool": True}),
+        encoding="utf-8",
+    )
+    cfg = {"recognition": {"backbone": "resnet18", "embedding_dim": EMBEDDING_DIM, "input_size": 64, "weights": str(pth)}}
+    return TorchFaceEmbedder(pth, cfg=cfg, device="cpu")
+
+
+def test_torch_embedder_contract(torch_embedder, face):
+    emb = torch_embedder.embed(face)
+    assert emb.shape == (EMBEDDING_DIM,)
+    assert emb.dtype == np.float32
+    assert np.isclose(np.linalg.norm(emb), 1.0, atol=1e-4)
+
+
 @pytest.mark.parametrize("checker", [DummyLiveness()])
 def test_liveness_contract(checker, face):
     result = checker.check(face)
