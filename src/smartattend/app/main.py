@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import QApplication
 from smartattend.common.config import DEFAULT_CONFIG, load_config
 
 from .main_window import MainWindow
+from .pipeline import build_pipeline
 
 
 def main() -> None:
@@ -27,11 +28,14 @@ def main() -> None:
     if args.camera is not None:
         cfg["app"]["camera_index"] = args.camera
 
+    pipeline = build_pipeline(cfg)
     app = QApplication(sys.argv)
-    window = MainWindow(cfg)
+    window = MainWindow(cfg, pipeline)
     window.show()
     window.start()
-    sys.exit(app.exec_())
+    exit_code = app.exec_()
+    pipeline.close()  # the window has already stopped the video thread in closeEvent
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":
