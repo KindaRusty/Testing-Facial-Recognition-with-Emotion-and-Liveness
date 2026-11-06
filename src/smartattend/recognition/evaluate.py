@@ -36,7 +36,6 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from sklearn.metrics import roc_auc_score, roc_curve  # noqa: E402
@@ -44,6 +43,7 @@ from torch.utils.data import DataLoader  # noqa: E402
 
 from smartattend.common.config import load_config, resolve  # noqa: E402
 from smartattend.common.metrics import l2_normalize, similarity_score  # noqa: E402
+from smartattend.common.plot_style import apply_style, plot_roc, save_fig  # noqa: E402
 from smartattend.recognition.dataset import (  # noqa: E402
     ImageListDataset,
     build_eval_transform,
@@ -166,7 +166,7 @@ def main() -> None:
     csv_path = results_dir / "tables" / "recognition_auc.csv"
     new_file = not csv_path.exists()
 
-    fig, ax = plt.subplots(figsize=(5.5, 5.5))
+    curves = {}
     rows = []
     for metric, scores in views.items():
         stats, (fpr, tpr) = verification_metrics(labels, scores)
@@ -179,20 +179,16 @@ def main() -> None:
             "input_size": input_size, "weights": weights.name,
         }
         rows.append(row)
-        ax.plot(fpr, tpr, label=f"{metric} (AUC {stats['auc']:.4f})")
+        curves[metric] = (fpr, tpr, stats["auc"])
         log.info(
             "  %-14s AUC %.4f  EER %.4f  TPR@FPR1%% %.4f  thr@EER %s  thr@FPR1%% %s",
             metric, stats["auc"], stats["eer"], stats["tpr_at_fpr1"], row["thr_eer"], row["thr_fpr1"],
         )
 
-    ax.plot([0, 1], [0, 1], "k--", linewidth=0.8)
-    ax.set_xlabel("False positive rate")
-    ax.set_ylabel("True positive rate")
-    ax.set_title(f"ROC - {name}")
-    ax.legend(loc="lower right")
-    fig.tight_layout()
+    apply_style()
+    fig, _ = plot_roc(curves, title=f"ROC - {name}")
     fig_path = results_dir / "figures" / (args.figure_name or f"roc_{name}.png")
-    fig.savefig(fig_path, dpi=150)
+    fig_path = save_fig(fig, fig_path.name, root=fig_path.parent)
 
     with open(csv_path, "a", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_FIELDS)
