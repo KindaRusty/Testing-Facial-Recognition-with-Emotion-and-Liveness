@@ -125,7 +125,7 @@ def main() -> None:
     print(f"Image Resolution: {img_size}x{img_size}\n")
 
     # 1. Build & Load Model
-    model = get_emotion_model(args.model, num_classes=len(labels))
+    model = get_emotion_model(args.model, num_classes=len(labels), pretrained=False)
     ckpt = torch.load(args.weights, map_location="cpu")
     state_dict = ckpt.get("model_state_dict", ckpt)
     model.load_state_dict(state_dict)

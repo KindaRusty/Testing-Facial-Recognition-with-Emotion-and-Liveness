@@ -31,9 +31,9 @@ liveness:             # Member 2 - liveness detection
   smooth_window: 10   # average the score over the last N frames
 
 emotion:              # Member 3 - emotion recognition
-  backbone: mini_xception   # mini_xception | resnet18 (test acc 59.91%, results/tables/emotion_results.csv)
-  input_size: 48      # FER-2013 native size is 48x48 grayscale; ResNet-18 upsamples to 96 inside inference
-  weights: weights/emotion/mini_xception_best.pth   # full checkpoint: load ckpt["model_state_dict"]
+  backbone: resnet18   # mini_xception | resnet18 (test acc 66.69%, results/tables/emotion_results.csv)
+  input_size: 96      # FER-2013 native size is 48x48 grayscale; ResNet-18 upsamples to 96 inside inference
+  weights: weights/emotion/resnet18_best.pth   # full checkpoint: load ckpt["model_state_dict"]
   labels: [angry, disgust, fear, happy, sad, surprise, neutral]
   every_n_frames: 3   # run emotion only every 3rd frame to keep FPS up
 
