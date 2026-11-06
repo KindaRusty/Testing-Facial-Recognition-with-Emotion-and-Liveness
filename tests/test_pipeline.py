@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from smartattend.app.pipeline import UNKNOWN, InMemoryGallery, Pipeline
+from smartattend.app.pipeline import UNCLEAR, UNKNOWN, InMemoryGallery, Pipeline
 from smartattend.common.dummy import DummyEmbedder, DummyEmotion, DummyLiveness
 from smartattend.common.interfaces import FACE_SIZE, DetectedFace, LivenessResult
 
@@ -137,3 +137,88 @@ def test_timings_cover_every_stage(frame):
     pipeline(0, frame)
     assert set(pipeline.timings) == {"detection", "liveness", "recognition", "emotion"}
     assert all(ms >= 0 for ms in pipeline.timings.values())
+
+
+# --- Recognition tuning (group A): per-sample gallery, margin, quality gate, smoothed label ---
+
+
+def unit(*values):
+    v = np.asarray(values, dtype=np.float32)
+    return v / np.linalg.norm(v)
+
+
+def test_gallery_keeps_every_sample_instead_of_the_mean():
+    # Frontal and profile samples point in different directions; their mean matches neither well
+    frontal, profile = unit(1, 0, 0), unit(0, 1, 0)
+    gallery = InMemoryGallery("cosine", 0.9, top_k=1)
+    gallery.enroll("EMP001", "John Smith", [frontal, profile])
+    employee_id, _, score = gallery.identify(frontal)
+    assert employee_id == "EMP001" and score == pytest.approx(1.0, abs=1e-5)
+    # The old mean template would score cos(45 deg) = 0.71 < 0.9 and reject this face
+    assert float(unit(1, 1, 0) @ frontal) < 0.9
+
+
+def test_top_k_averages_the_best_samples():
+    gallery = InMemoryGallery("cosine", 0.0, top_k=2)
+    gallery.enroll("EMP001", "John Smith", [unit(1, 0, 0), unit(1, 1, 0), unit(0, 0, 1)])
+    _, _, score = gallery.identify(unit(1, 0, 0))
+    assert score == pytest.approx((1.0 + 2 ** -0.5) / 2, abs=1e-5)  # top-2 of {1, 0.71, 0}
+
+
+def test_top_k_larger_than_samples_uses_all_of_them():
+    gallery = InMemoryGallery("cosine", 0.0, top_k=5)
+    gallery.enroll("EMP001", "John Smith", [unit(1, 0, 0)])
+    assert gallery.identify(unit(1, 0, 0))[2] == pytest.approx(1.0, abs=1e-5)
+
+
+def test_ambiguous_match_between_two_people_is_unknown():
+    gallery = InMemoryGallery("cosine", 0.5, min_margin=0.1)
+    gallery.enroll("EMP001", "A", [unit(1, 0.05, 0)])
+    gallery.enroll("EMP002", "B", [unit(1, -0.05, 0)])
+    employee_id, _, score = gallery.identify(unit(1, 0, 0))
+    assert employee_id is None and score > 0.5  # above threshold, but A and B are almost tied
+
+
+def test_clear_winner_passes_the_margin():
+    gallery = InMemoryGallery("cosine", 0.5, min_margin=0.1)
+    gallery.enroll("EMP001", "A", [unit(1, 0, 0)])
+    gallery.enroll("EMP002", "B", [unit(0, 1, 0)])
+    assert gallery.identify(unit(1, 0.1, 0))[0] == "EMP001"
+
+
+def test_margin_is_ignored_with_a_single_person():
+    gallery = InMemoryGallery("cosine", 0.5, min_margin=0.5)
+    gallery.enroll("EMP001", "A", [unit(1, 0, 0)])
+    assert gallery.identify(unit(1, 0, 0))[0] == "EMP001"
+
+
+def test_score_of_returns_one_persons_score():
+    gallery = InMemoryGallery("cosine", 0.5)
+    gallery.enroll("EMP001", "A", [unit(1, 0, 0)])
+    assert gallery.score_of("EMP001", unit(1, 0, 0)) == pytest.approx(1.0, abs=1e-5)
+    assert gallery.score_of("NOPE", unit(1, 0, 0)) is None
+
+
+def test_low_detector_score_is_unclear_not_guessed(frame):
+    face = make_face(seed=1)
+    gallery = InMemoryGallery("cosine", 0.45)
+    gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(face.face)])
+    pipeline = build([DetectedFace(face.box, face.face, score=0.5)], gallery=gallery)
+    pipeline.min_det_score = 0.7
+    [result] = pipeline(0, frame)
+    assert result.unclear and result.status == "unknown"
+    assert result.name == UNCLEAR and result.employee_id is None
+    assert result.embedding is not None  # still computed, registration reuses it
+
+
+def test_blurry_crop_is_unclear(frame):
+    flat = np.full((FACE_SIZE, FACE_SIZE, 3), 128, dtype=np.uint8)  # Laplacian variance 0
+    pipeline = build([DetectedFace((100, 80, 120, 120), flat, score=0.95)])
+    pipeline.min_sharpness = 40
+    [result] = pipeline(0, frame)
+    assert result.unclear and result.name == UNCLEAR
+
+
+def test_quality_gate_is_off_by_default(frame):
+    [result] = build([DetectedFace((100, 80, 120, 120), make_face().face, score=0.1)])(0, frame)
+    assert not result.unclear and result.name == UNKNOWN

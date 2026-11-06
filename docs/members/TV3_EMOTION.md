@@ -124,6 +124,8 @@ src/smartattend/app/assets/emotions/{angry,disgust,fear,happy,sad,surprise,neutr
 - **Làm mượt xác suất** bằng trung bình động hàm mũ (EMA): `p_t = 0,7·p_{t−1} + 0,3·p_mới`. Nhãn hiển thị = `argmax(p_t)`. Không làm mượt thì icon nhảy liên tục rất khó chịu.
 - Chỉ hiển thị nhãn khi xác suất lớn nhất > 0,4; nếu không thì hiện "neutral" hoặc "?".
 
+>**Tài liệu chi tiết:** Đã hoàn thành kịch bản toàn diện tại [`docs/SYSTEM_TEST_PLAN.md`](../SYSTEM_TEST_PLAN.md).
+
 ### 3.5 Kịch bản kiểm thử toàn hệ thống (vai trò phụ)
 
 Vẽ biểu đồ bằng `plot_style.py` do Kiên cung cấp (từ T4 4/11). Test plan dùng ở Mốc 2 (CN 15/11) và chạy lại sau khi chốt code (T4 18/11). Mỗi ca ghi **Đạt / Không đạt** và người phụ trách sửa:

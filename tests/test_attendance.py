@@ -1,0 +1,240 @@
+"""Attendance logic, attendance tables and their use in the pipeline (issue #48). No Qt, no camera."""
+
+from datetime import date, datetime, timedelta
+
+import numpy as np
+import pytest
+
+from smartattend.app.attendance import AttendanceDecider
+from smartattend.app.attendance_db import AttendanceDB
+from smartattend.app.pipeline import InMemoryGallery, Pipeline
+from smartattend.common.config import load_config
+from smartattend.common.dummy import DummyEmbedder, DummyEmotion, DummyLiveness
+from smartattend.common.interfaces import FACE_SIZE, DetectedFace, LivenessResult
+
+T0 = datetime(2026, 11, 2, 8, 30, 0)
+
+
+def frames(n, start=T0, fps=10):
+    return [start + timedelta(seconds=i / fps) for i in range(n)]
+
+
+def decider(**kwargs):
+    return AttendanceDecider(live_frames_required=8, vote_window=8, votes_required=5, cooldown_minutes=30, **kwargs)
+
+
+# ---- Decision logic ------------------------------------------------------------------------
+
+def test_eight_consecutive_real_frames_log_exactly_once():
+    d = decider()
+    logged = [d.update(1, True, "EMP001", t) for t in frames(20)]
+    assert logged[:7] == [None] * 7
+    assert logged[7] == "EMP001"
+    assert logged[8:] == [None] * 12
+
+
+def test_one_spoof_frame_resets_the_real_counter():
+    d = decider()
+    for t in frames(5):
+        d.update(1, True, "EMP001", t)
+    assert d.live_streak(1) == 5
+    assert d.update(1, False, None, T0 + timedelta(seconds=1)) is None
+    assert d.live_streak(1) == 0
+    after = [d.update(1, True, "EMP001", t) for t in frames(8, start=T0 + timedelta(seconds=2))]
+    assert after[:7] == [None] * 7 and after[7] == "EMP001"
+
+
+def test_majority_vote_needs_five_of_the_last_eight():
+    d = decider()
+    # 4 x unknown and 4 x EMP001: REAL streak is fine but the vote is 4/8
+    ids = [None, "EMP001"] * 4
+    assert all(d.update(1, True, e, t) is None for e, t in zip(ids, frames(8)))
+    # one more EMP001 vote pushes out the oldest (unknown) one: 5 x EMP001 out of 8
+    assert d.update(1, True, "EMP001", T0 + timedelta(seconds=1)) == "EMP001"
+
+
+def test_split_identity_is_not_logged():
+    d = decider()
+    ids = ["EMP001", "EMP002"] * 6
+    assert all(d.update(1, True, e, t) is None for e, t in zip(ids, frames(12)))
+
+
+def test_cooldown_then_log_again():
+    d = decider()
+    for t in frames(8):
+        d.update(1, True, "EMP001", t)
+    assert d.checked_in_at("EMP001", T0 + timedelta(minutes=29)) is not None
+    later = T0 + timedelta(minutes=31)
+    d.forget(1)
+    logged = [d.update(2, True, "EMP001", t) for t in frames(8, start=later)]
+    assert logged[-1] == "EMP001"
+
+
+def test_cooldown_survives_a_restart_through_the_database():
+    db = AttendanceDB()
+    db.log_attendance("EMP001", timestamp=T0 - timedelta(minutes=10))
+    d = decider(last_checkin=db.last_checkin)  # fresh decider = app restarted
+    assert all(d.update(1, True, "EMP001", t) is None for t in frames(20))
+    assert d.checked_in_at("EMP001", T0) == T0 - timedelta(minutes=10)
+
+
+def test_tracks_are_independent():
+    d = decider()
+    for t in frames(7):
+        d.update(1, True, "EMP001", t)
+        d.update(2, True, "EMP002", t)
+    t = T0 + timedelta(seconds=1)
+    assert d.update(2, False, None, t) is None  # spoof on track 2 only
+    assert d.update(1, True, "EMP001", t) == "EMP001"
+
+
+def test_from_config():
+    d = AttendanceDecider.from_config(load_config())
+    assert (d.live_frames_required, d.vote_window, d.votes_required, d.cooldown_minutes) == (8, 8, 5, 30)
+
+
+# ---- Database ------------------------------------------------------------------------------
+
+def test_attendance_rows_and_today_list():
+    db = AttendanceDB()
+    db.log_attendance("EMP001", 0.87, 0.96, "happy", timestamp=T0)
+    db.log_attendance("EMP002", timestamp=T0 + timedelta(minutes=5))
+    db.log_attendance("EMP001", timestamp=T0 - timedelta(days=1))
+    assert db.last_checkin("EMP001") == T0
+    assert db.last_checkin("EMP999") is None
+    assert db.today_list(T0.date()) == [(T0 + timedelta(minutes=5), "EMP002"), (T0, "EMP001")]
+    assert db.today_list(date(2026, 1, 1)) == []
+
+
+def test_emotion_and_unknown_events():
+    db = AttendanceDB()
+    assert db.log_emotion("EMP001", "happy", 0.78, timestamp=T0) == 1
+    assert db.log_unknown(3, "spoof_attempt", "app_data/unknown/3.jpg", timestamp=T0) == 1
+    with pytest.raises(ValueError):
+        db.log_unknown(3, "intruder")
+
+
+def test_database_file_is_created_with_its_folder(tmp_path):
+    path = tmp_path / "app_data" / "smartattend.db"
+    db = AttendanceDB(path)
+    db.log_attendance("EMP001", timestamp=T0)
+    db.close()
+    assert AttendanceDB(path).last_checkin("EMP001") == T0  # persisted
+
+
+# ---- Pipeline integration ------------------------------------------------------------------
+
+class MovingDetector:
+    """One face drifting slowly to the right, plus an optional SPOOF frame."""
+
+    def __init__(self, crop):
+        self.crop = crop
+        self.i = 0
+
+    def detect(self, frame_bgr):
+        self.i += 1
+        return [DetectedFace(box=(100 + 2 * self.i, 80, 120, 120), face=self.crop, score=0.95)]
+
+
+class ScriptedLiveness:
+    def __init__(self, spoof_frames=()):
+        self.spoof_frames = set(spoof_frames)
+        self.i = 0
+
+    def check(self, face):
+        real = self.i not in self.spoof_frames
+        self.i += 1
+        return LivenessResult(is_real=real, score=0.95 if real else 0.05)
+
+
+def build_pipeline_with_attendance(liveness=None):
+    crop = np.random.default_rng(1).integers(0, 256, (FACE_SIZE, FACE_SIZE, 3), dtype=np.uint8)
+    gallery = InMemoryGallery("cosine", 0.45)
+    gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(crop)])
+    clock = iter(frames(100))
+    db = AttendanceDB()
+    pipeline = Pipeline(
+        MovingDetector(crop), liveness or DummyLiveness(), DummyEmbedder(), DummyEmotion(), gallery,
+        attendance=decider(last_checkin=db.last_checkin), attendance_db=db, clock=lambda: next(clock),
+    )
+    return pipeline, db
+
+
+def test_pipeline_logs_one_checkin_with_a_stable_track():
+    pipeline, db = build_pipeline_with_attendance()
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    results = [pipeline(i, frame)[0] for i in range(20)]
+    assert len({r.track_id for r in results}) == 1
+    assert [r.new_checkin for r in results].count(True) == 1 and results[7].new_checkin
+    assert results[6].checked_in_at is None and results[7].checked_in_at == T0 + timedelta(seconds=0.7)
+    assert all(r.checked_in_at is not None for r in results[7:])
+    [(ts, employee_id)] = db.today_list(T0.date())
+    assert employee_id == "EMP001"
+
+
+def test_pipeline_spoof_frame_delays_the_checkin():
+    pipeline, db = build_pipeline_with_attendance(ScriptedLiveness(spoof_frames={5}))
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    results = [pipeline(i, frame)[0] for i in range(20)]
+    assert results[5].status == "spoof" and results[5].track_id == results[0].track_id
+    assert [i for i, r in enumerate(results) if r.new_checkin] == [5 + 8]
+    assert len(db.today_list(T0.date())) == 1
+
+
+# ---- Smoothed on-screen label (group A4) ---------------------------------------------------
+
+def test_voted_identity_needs_the_vote_quorum():
+    d = decider()
+    for t in frames(4):
+        d.update(1, True, "EMP001", t)
+    assert d.voted_identity(1) is None  # 4 of 5 votes
+    d.update(1, True, "EMP001", T0 + timedelta(seconds=1))
+    assert d.voted_identity(1) == "EMP001"
+    assert d.voted_identity(99) is None  # unknown track
+
+
+class SwitchingEmbedder(DummyEmbedder):
+    """Embeds frame i as `script[i]` - lets a test inject a one-frame misidentification."""
+
+    def __init__(self, script):
+        super().__init__()
+        self.script = iter(script)
+
+    def embed(self, face):
+        return next(self.script)
+
+
+def test_label_follows_the_vote_not_a_single_frame():
+    a, b = np.eye(4, dtype=np.float32)[0], np.eye(4, dtype=np.float32)[1]
+    gallery = InMemoryGallery("cosine", 0.5)
+    gallery.enroll("EMP001", "Alice", [a])
+    gallery.enroll("EMP002", "Bob", [b])
+    script = [a] * 6 + [b] + [a] * 3  # frame 6 alone looks like Bob
+    clock = iter(frames(20))
+    crop = np.zeros((FACE_SIZE, FACE_SIZE, 3), dtype=np.uint8)
+    pipeline = Pipeline(
+        MovingDetector(crop), DummyLiveness(), SwitchingEmbedder(script), DummyEmotion(), gallery,
+        attendance=decider(), clock=lambda: next(clock),
+    )
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    results = [pipeline(i, frame)[0] for i in range(len(script))]
+    assert [r.name for r in results[:4]] == ["Unknown"] * 4  # no quorum yet
+    assert results[4].name == "Alice"
+    assert results[6].name == "Alice" and results[6].employee_id == "EMP001"  # Bob's frame is outvoted
+    assert results[6].match_score == pytest.approx(0.0, abs=1e-5)  # score shown is Alice's on that frame
+
+
+def test_stranger_one_lucky_frame_stays_unknown():
+    a, stranger = np.eye(4, dtype=np.float32)[0], np.eye(4, dtype=np.float32)[2]
+    gallery = InMemoryGallery("cosine", 0.5)
+    gallery.enroll("EMP001", "Alice", [a])
+    script = [stranger] * 3 + [a] + [stranger] * 4
+    clock = iter(frames(20))
+    crop = np.zeros((FACE_SIZE, FACE_SIZE, 3), dtype=np.uint8)
+    pipeline = Pipeline(
+        MovingDetector(crop), DummyLiveness(), SwitchingEmbedder(script), DummyEmotion(), gallery,
+        attendance=decider(), clock=lambda: next(clock),
+    )
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    results = [pipeline(i, frame)[0] for i in range(len(script))]
+    assert all(r.status == "unknown" for r in results)
