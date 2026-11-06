@@ -1,0 +1,5 @@
+[35mconfigs/config.yaml[m[36m:[m[32m42[m[36m:[m  [1;31muse_dummy_models[m: true            # true in weeks 1-2; set to false once real weights exist
+[35mdocs/members/TV4_LEADER_INTEGRATION.md[m[36m:[m[32m8[m[36m:[m> 💡 **Nguyên tắc tích hợp:** đừng chờ model thật. Tuần 1–2 dựng **toàn bộ pipeline với model giả** (`smartattend.common.dummy`). Khi weights thật đến, chỉ cần đổi `[1;31muse_dummy_models[m: false`. Mọi rủi ro tích hợp được phát hiện từ sớm.
+[35msrc/smartattend/app/pipeline.py[m[36m:[m[32m168[m[36m:[m    if not cfg["app"]["[1;31muse_dummy_models[m"]:
+[35msrc/smartattend/app/pipeline.py[m[36m:[m[32m171[m[36m:[m            "set app.[1;31muse_dummy_models[m: true until then."
+[35mtests/test_face_db.py[m[36m:[m[32m144[m[36m:[m# --- end-to-end with DummyEmbedder (what the pipeline uses while [1;31muse_dummy_models[m is true) ---
