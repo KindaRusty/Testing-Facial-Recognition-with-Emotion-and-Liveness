@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from smartattend.app.pipeline import UNCLEAR, UNKNOWN, InMemoryGallery, Pipeline
+from smartattend.app.gallery import InMemoryGallery
+from smartattend.app.pipeline import UNCLEAR, UNKNOWN, Pipeline
 from smartattend.common.dummy import DummyEmbedder, DummyEmotion, DummyLiveness
 from smartattend.common.interfaces import FACE_SIZE, DetectedFace, LivenessResult
 
@@ -222,3 +223,34 @@ def test_blurry_crop_is_unclear(frame):
 def test_quality_gate_is_off_by_default(frame):
     [result] = build([DetectedFace((100, 80, 120, 120), make_face().face, score=0.1)])(0, frame)
     assert not result.unclear and result.name == UNKNOWN
+
+
+def test_rank_and_decide():
+    gallery = InMemoryGallery("cosine", 0.5, min_margin=0.1)
+    gallery.enroll("EMP001", "A", [unit(1, 0, 0)])
+    gallery.enroll("EMP002", "B", [unit(0, 1, 0)])
+    ranked = gallery.rank(unit(1, 0.2, 0))
+    assert [pid for _, pid, _ in ranked] == ["EMP001", "EMP002"] and ranked[0][0] > ranked[1][0]
+    assert gallery.decide(ranked)[0] == "EMP001" and gallery.decide([]) == (None, None, None)
+
+
+def test_unknown_face_still_reports_its_closest_person(frame):
+    gallery = InMemoryGallery("cosine", 0.45)
+    gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(make_face(seed=1).face)])
+    [result] = build([make_face(seed=2)], gallery=gallery)(0, frame)
+    assert result.status == "unknown"
+    assert result.closest[0] == "John Smith" and result.closest[1] == pytest.approx(result.match_score)
+
+
+def test_debug_csv_logs_one_row_per_face(frame, tmp_path):
+    path = tmp_path / "scores" / "webcam.csv"
+    pipeline = build([make_face(seed=1)])
+    pipeline.gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(make_face(seed=1).face)])
+    pipeline = Pipeline(pipeline.detector, pipeline.liveness, pipeline.embedder, pipeline.emotion,
+                        pipeline.gallery, debug_csv=path)
+    for i in range(3):
+        pipeline(i, frame)
+    pipeline.close()
+    rows = path.read_text(encoding="utf-8").splitlines()
+    assert rows[0] == "time,track_id,best_id,best_score,second_score,det_score,sharpness,shown_id"
+    assert len(rows) == 4 and rows[1].split(",")[2] == "EMP001" and rows[1].endswith(",EMP001")

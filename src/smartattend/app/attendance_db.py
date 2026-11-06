@@ -1,18 +1,14 @@
-"""Attendance, emotion and security-event tables (issue #48, TV4 plan section 4.6).
+"""Attendance, emotion and security-event tables (issue #48, TV4 plan section 4.6) in app_data/smartattend.db.
 
-Shares app_data/smartattend.db with Hung's FaceDatabase, which owns the `employees` and
-`embeddings` tables. These tables only reference employees by ID.
-
-`employee_id` is TEXT for now and stores the employee code ("EMP001"), the value that
-InMemoryGallery and FaceDatabase.identify() return. Hung's `employees.id` is an INTEGER
-primary key; whether to store that instead (with a FOREIGN KEY) is still to be agreed,
-so there is no foreign key yet.
-
-All timestamps are local time "YYYY-MM-DD HH:MM:SS", the format of
-datetime('now', 'localtime'), so they sort and compare as text.
-
-The pipeline writes from the video thread while the window reads from the GUI thread:
-the connection is shared across threads and every call takes a lock.
+The file is shared with Hung's FaceDatabase, which owns `employees` and `embeddings`.
+- attendance:     one row per check-in (written by the pipeline);
+- emotion_log:    an identified employee's emotion, at most one row per `app.emotion_log_seconds`
+                  (written by the pipeline; read by Bui Tien Hung's trend dashboard, #41);
+- unknown_events: unknown visitors and spoof attempts (Kien's innovation, #53).
+`employee_id` is the employee code ("EMP001") that the gallery returns; no foreign key yet.
+Timestamps are local "YYYY-MM-DD HH:MM:SS", so they sort and compare as text.
+The pipeline writes from the video thread and the window reads from the GUI thread,
+so the connection is shared across threads and every call takes a lock.
 """
 
 from __future__ import annotations
@@ -53,6 +49,7 @@ CREATE TABLE IF NOT EXISTS unknown_events (
     event_type    TEXT NOT NULL CHECK (event_type IN ('unknown', 'spoof_attempt')),
     snapshot_path TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_unknown_time ON unknown_events (timestamp);
 """
 
 
@@ -60,15 +57,10 @@ def _fmt(ts: datetime | None) -> str:
     return (ts or datetime.now()).strftime(TIME_FORMAT)
 
 
-def _parse(text: str) -> datetime:
-    return datetime.strptime(text, TIME_FORMAT)
-
-
 class AttendanceDB:
     def __init__(self, path: str | Path = ":memory:"):
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.path = path
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._lock = threading.Lock()
         with self._lock, self._conn:
@@ -76,13 +68,13 @@ class AttendanceDB:
 
     def _insert(self, sql: str, params: tuple) -> int:
         with self._lock, self._conn:
-            return int(self._conn.execute(sql, params).lastrowid)
+            return self._conn.execute(sql, params).lastrowid
 
-    def _query(self, sql: str, params: tuple) -> list[tuple]:
+    def _query(self, sql: str, params: tuple = ()) -> list[tuple]:
         with self._lock:
             return self._conn.execute(sql, params).fetchall()
 
-    # ---- attendance ----
+    # ---- attendance --------------------------------------------------------------------
 
     def log_attendance(
         self,
@@ -100,31 +92,31 @@ class AttendanceDB:
         )
 
     def last_checkin(self, employee_id: str) -> datetime | None:
-        rows = self._query("SELECT MAX(timestamp) FROM attendance WHERE employee_id = ?", (employee_id,))
-        return _parse(rows[0][0]) if rows and rows[0][0] else None
+        [(last,)] = self._query("SELECT MAX(timestamp) FROM attendance WHERE employee_id = ?", (employee_id,))
+        return datetime.strptime(last, TIME_FORMAT) if last else None
 
     def today_list(self, day: date | None = None) -> list[tuple[datetime, str]]:
         """(timestamp, employee_id) of every check-in on `day` (default today), newest first."""
-        day = day or date.today()
-        start = datetime.combine(day, time.min)
+        start = datetime.combine(day or date.today(), time.min)
         rows = self._query(
             "SELECT timestamp, employee_id FROM attendance WHERE timestamp >= ? AND timestamp < ? "
             "ORDER BY timestamp DESC, id DESC",
             (_fmt(start), _fmt(start + timedelta(days=1))),
         )
-        return [(_parse(ts), employee_id) for ts, employee_id in rows]
+        return [(datetime.strptime(ts, TIME_FORMAT), employee_id) for ts, employee_id in rows]
 
-    # ---- emotion log (Hung TV3's innovation) ----
+    # ---- emotion log (Bui Tien Hung's innovation, #41) -----------------------------------
 
     def log_emotion(
         self, employee_id: str, emotion: str, confidence: float | None = None, timestamp: datetime | None = None
     ) -> int:
+        """Insert one emotion sample of an identified employee and return its row id."""
         return self._insert(
             "INSERT INTO emotion_log (employee_id, timestamp, emotion, confidence) VALUES (?, ?, ?, ?)",
             (employee_id, _fmt(timestamp), emotion, confidence),
         )
 
-    # ---- security events (Kien's innovation) ----
+    # ---- security events (Kien's innovation, #53) ----------------------------------------
 
     def log_unknown(
         self,
@@ -133,6 +125,7 @@ class AttendanceDB:
         snapshot_path: str | Path | None = None,
         timestamp: datetime | None = None,
     ) -> int:
+        """Insert one unknown-visitor or spoof-attempt event and return its row id."""
         if event_type not in EVENT_TYPES:
             raise ValueError(f"event_type must be one of {EVENT_TYPES}, got {event_type!r}")
         return self._insert(

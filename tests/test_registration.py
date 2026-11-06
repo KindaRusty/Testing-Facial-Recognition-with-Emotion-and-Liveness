@@ -16,9 +16,11 @@ from PyQt5.QtWidgets import QApplication  # noqa: E402
 
 from smartattend.app import video_thread  # noqa: E402
 from smartattend.app.dialogs import RegisterDialog  # noqa: E402
-from smartattend.app.main_window import DwellTimer, MainWindow  # noqa: E402
-from smartattend.app.pipeline import UNKNOWN, FaceResult, InMemoryGallery  # noqa: E402
-from smartattend.app.video_thread import (  # noqa: E402
+from smartattend.app.gallery import InMemoryGallery  # noqa: E402
+from smartattend.app.main_window import MainWindow  # noqa: E402
+from smartattend.app.pipeline import UNKNOWN, FaceResult  # noqa: E402
+from smartattend.app.registration import (  # noqa: E402
+    DwellTimer,
     RegistrationCapture,
     RegistrationSettings,
     check_registration_sample,
@@ -277,7 +279,7 @@ def _start_registration(window, code="EMP002", name="Jane Doe"):
     dialog.name_edit.setText(name)
     dialog.id_edit.setText(code)
     dialog.start_button.click()
-    assert window.video_thread.registering
+    assert window.video_thread._capture is not None
     return dialog
 
 
@@ -289,7 +291,7 @@ def test_register_flow_enrolls_the_new_person(app):
     window.video_thread.registration_done.emit(embeddings)
     assert "EMP002" in gallery and gallery.name_of("EMP002") == "Jane Doe"
     assert window.register_dialog is None  # dialog accepted and closed
-    assert not window.video_thread.registering
+    assert window.video_thread._capture is None
     window.close()
 
 
@@ -325,4 +327,4 @@ def test_video_thread_collects_registration_samples(app, monkeypatch):
     thread.run()
     assert len(done) == 1 and len(done[0]) == 8
     assert progress == list(range(1, 8))  # 1/8 ... 7/8, then done
-    assert not thread.registering
+    assert thread._capture is None

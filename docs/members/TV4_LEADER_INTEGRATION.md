@@ -37,11 +37,16 @@
 src/smartattend/app/
 ├── main.py            # entry point:  python -m smartattend.app.main
 ├── models_loader.py   # reads config -> returns real or dummy models (falls back with a warning)
+├── torch_models.py    # Torch inference wrappers for recognition and emotion
 ├── tracker.py         # IoU face tracking across frames for per-person smoothing
+├── gallery.py         # in-memory face gallery (stand-in for Hùng's FaceDatabase)
 ├── pipeline.py        # detection -> liveness -> recognition -> emotion, attendance decisions. NO Qt dependency
-├── attendance_db.py   # attendance, emotion_log, unknown_events tables (face tables belong to Hùng)
+├── attendance.py      # check-in decision: REAL streak, identity vote, cooldown
+├── attendance_db.py   # attendance table (emotion_log / unknown_events are added with their innovations)
+├── registration.py    # registration capture + unknown-banner timer. NO Qt dependency
 ├── video_thread.py    # QThread: reads the webcam, runs the pipeline, emits signals to the GUI
 ├── main_window.py     # main window
+├── overlay.py         # face boxes and captions drawn on the video
 ├── dialogs.py         # registration dialog (calls FaceDatabase.enroll from Hùng)
 ├── alerts.py          # (innovation) unknown-visitor alerts
 ├── reports.py         # (innovation) CSV/Excel export
