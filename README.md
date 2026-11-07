@@ -76,6 +76,13 @@ python -m smartattend.app.main               # opens the main window with the we
 python -m smartattend.app.main --camera 1    # use another camera
 ```
 
+Real models: copy the weights from Drive into `weights/` (paths in `configs/config.yaml`), then check them before switching `app.use_dummy_models` to `false`:
+
+```bash
+python scripts/check_models.py                 # REAL / DUMMY per module, warnings, ms per face
+python scripts/check_models.py --image me.jpg  # also times the detector on a real photo
+```
+
 ## Attribution
 
 - Emotion icons: [Twemoji](https://github.com/twitter/twemoji) by Twitter, Inc. and other contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/).

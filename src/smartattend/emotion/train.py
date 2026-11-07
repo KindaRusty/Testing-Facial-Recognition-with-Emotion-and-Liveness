@@ -28,6 +28,7 @@ from sklearn.metrics import accuracy_score, f1_score
 from tqdm import tqdm
 
 from smartattend.common.interfaces import EMOTION_LABELS
+from smartattend.common.plot_style import apply_style, plot_curves, save_fig
 from smartattend.emotion.dataset import (
     compute_class_weights,
     get_emotion_dataloaders,
@@ -129,40 +130,29 @@ def evaluate_epoch(
 
 
 def plot_training_curves(history: list[dict], output_path: Path, model_name: str) -> None:
-    """Plot Loss and Macro-F1 curves over epochs."""
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    epochs = [h["epoch"] for h in history]
-    train_loss = [h["train_loss"] for h in history]
-    val_loss = [h["val_loss"] for h in history]
-    train_f1 = [h["train_f1"] for h in history]
-    val_f1 = [h["val_f1"] for h in history]
+    """Plot Loss and Macro-F1 curves on two axes in the shared report style; history starts at epoch 1."""
+    apply_style()
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5), dpi=150)
+    def series(key: str) -> list[float]:
+        return [h[key] for h in history]
 
-    # Loss plot
-    ax1.plot(epochs, train_loss, label="Train Loss", color="#2b5c8f", lw=2, marker="o", markersize=5)
-    ax1.plot(epochs, val_loss, label="Val Loss", color="#e27c38", lw=2, marker="s", markersize=5)
-    ax1.set_xlabel("Epoch", fontsize=11)
-    ax1.set_ylabel("CrossEntropy Loss", fontsize=11)
-    ax1.set_title(f"{model_name.capitalize()} - Loss Curve", fontsize=12, fontweight="bold")
-    if len(epochs) <= 15:
-        ax1.set_xticks(epochs)
-    ax1.grid(True, linestyle="--", alpha=0.4)
-    ax1.legend()
-
-    # Macro-F1 plot
-    ax2.plot(epochs, train_f1, label="Train Macro-F1", color="#2b5c8f", lw=2, marker="o", markersize=5)
-    ax2.plot(epochs, val_f1, label="Val Macro-F1", color="#2ca02c", lw=2, marker="s", markersize=5)
-    ax2.set_xlabel("Epoch", fontsize=11)
-    ax2.set_ylabel("Macro-F1", fontsize=11)
-    ax2.set_title(f"{model_name.capitalize()} - Macro-F1 Curve", fontsize=12, fontweight="bold")
-    if len(epochs) <= 15:
-        ax2.set_xticks(epochs)
-    ax2.grid(True, linestyle="--", alpha=0.4)
-    ax2.legend()
-
-    fig.tight_layout()
-    fig.savefig(output_path)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4), constrained_layout=True)
+    plot_curves(
+        {"Train Loss": series("train_loss"), "Val Loss": series("val_loss")},
+        ax=ax1,
+        ylabel="CrossEntropy Loss",
+        title=f"{model_name.capitalize()} - Loss Curve",
+        best="Val Loss",
+        best_mode="min",
+    )
+    plot_curves(
+        {"Train Macro-F1": series("train_f1"), "Val Macro-F1": series("val_f1")},
+        ax=ax2,
+        ylabel="Macro-F1",
+        title=f"{model_name.capitalize()} - Macro-F1 Curve",
+        best="Val Macro-F1",
+    )
+    output_path = save_fig(fig, output_path.name, root=output_path.parent)
     plt.close(fig)
     print(f"[SAVED] Training curves -> {output_path}")
 

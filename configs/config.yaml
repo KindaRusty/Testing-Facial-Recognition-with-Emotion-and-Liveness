@@ -6,7 +6,6 @@ paths:
   weights_root: weights
   results_root: results
   database: app_data/smartattend.db
-  unknown_snapshots: app_data/unknown
 
 face:                 # Member 1 - detection/alignment
   size: 112          # side length of the aligned RGB face crop returned by the detector
@@ -17,11 +16,16 @@ recognition:          # Member 1 - embedding, face database, matching
   model: softmax      # softmax | triplet | arcface - pick the one with the best AUC
   backbone: resnet18
   embedding_dim: 512
+  remove_maxpool: true  # fallback when the .json next to the weights is missing (training used --remove-maxpool)
   input_size: 64      # set to the dataset's native resolution after scripts/inspect_face_dataset.py;
                       # the 64x64 detector crop is resized to this inside inference
   weights: weights/recognition/Hung/softmax_best.pth   # AUC 0.951 on verification_pairs_val (results/tables/TV1/recognition_auc.csv)
   metric: cosine      # cosine | euclidean
   threshold: 0.28     # cosine at FPR=1% on verification_pairs_val (thr_fpr1); re-tune with the webcam test (#22)
+  top_k: 2            # person score = mean of their 2 best registration samples (1 = nearest sample)
+  min_margin: 0.05    # best person must beat the 2nd-best person by this much, else Unknown
+  min_det_score: 0.7  # recognition quality gate: lower detector score -> "Face unclear", not a guess
+  min_sharpness: 40   # ... or Laplacian variance of the crop <= this (registration uses the stricter 80)
 
 liveness:             # Member 2 - liveness detection
   backbone: mobilenetv3_small_100
@@ -46,10 +50,12 @@ app:                  # Member 4 - pipeline integration + GUI
   attendance_votes_required: 5      # ... the same employee must win at least this many of them
   tracker_iou_threshold: 0.3        # min box overlap (IoU) for a face to keep its track id between frames
   tracker_max_missed: 5             # a track survives this many frames without a detection
+  track_switch_frames: 2            # face stops matching its track's identity this many frames in a row -> new person
+  emotion_log_seconds: 10           # emotion_log: at most one row per identified employee per N seconds (#41); 0 = off
+  debug_scores_csv: ""              # e.g. results/tables/TV4/webcam_scores.csv: log raw scores per face for #22; "" = off
   registration_samples: 8           # number of captures taken when registering a new person
   registration_min_det_score: 0.8   # keep a registration photo only if the detector score is >= this
   registration_min_sharpness: 80    # ... and the Laplacian variance of the face crop is > this (lower = blurry)
   registration_capture_seconds: 3   # spread the photos over this many seconds (small head turns)
   registration_timeout_seconds: 20  # give up if not enough good photos arrive within this time
   unknown_banner_seconds: 2         # show the "Unknown person" banner after an unmatched REAL face stays this long
-  unknown_alert_count: 3            # unknown visitor seen >= N times -> raise an alert (Member 4 innovation)

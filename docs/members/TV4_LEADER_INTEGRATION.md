@@ -37,11 +37,16 @@
 src/smartattend/app/
 ├── main.py            # entry point:  python -m smartattend.app.main
 ├── models_loader.py   # reads config -> returns real or dummy models (falls back with a warning)
+├── torch_models.py    # Torch inference wrappers for recognition and emotion
 ├── tracker.py         # IoU face tracking across frames for per-person smoothing
+├── gallery.py         # in-memory face gallery (stand-in for Hùng's FaceDatabase)
 ├── pipeline.py        # detection -> liveness -> recognition -> emotion, attendance decisions. NO Qt dependency
-├── attendance_db.py   # attendance, emotion_log, unknown_events tables (face tables belong to Hùng)
+├── attendance.py      # check-in decision: REAL streak, identity vote, cooldown
+├── attendance_db.py   # attendance table (emotion_log / unknown_events are added with their innovations)
+├── registration.py    # registration capture + unknown-banner timer. NO Qt dependency
 ├── video_thread.py    # QThread: reads the webcam, runs the pipeline, emits signals to the GUI
 ├── main_window.py     # main window
+├── overlay.py         # face boxes and captions drawn on the video
 ├── dialogs.py         # registration dialog (calls FaceDatabase.enroll from Hùng)
 ├── alerts.py          # (innovation) unknown-visitor alerts
 ├── reports.py         # (innovation) CSV/Excel export
@@ -214,25 +219,17 @@ CREATE TABLE IF NOT EXISTS unknown_events (       -- Kiên's innovation
 
 ### 4.8 `plot_style.py`
 
+Code thật nằm ở `src/smartattend/common/plot_style.py` (không chép lại ở đây để khỏi lệch). Cách dùng:
+
 ```python
-# src/smartattend/common/plot_style.py
-import matplotlib.pyplot as plt
+from smartattend.common.plot_style import apply_style, plot_roc, save_fig
 
-from smartattend.common.config import REPO_ROOT
-
-PALETTE = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b"]
-
-
-def apply_style():
-    plt.rcParams.update({"figure.dpi": 150, "font.size": 10, "axes.grid": True,
-                         "grid.alpha": 0.3, "axes.prop_cycle": plt.cycler(color=PALETTE)})
-
-
-def save_fig(fig, name: str):
-    out = REPO_ROOT / "results" / "figures" / f"{name}.png"
-    fig.savefig(out, bbox_inches="tight", dpi=300)
-    return out
+apply_style()
+fig, ax = plot_roc({"Softmax": (fpr, tpr), "ArcFace": (fpr2, tpr2)})
+save_fig(fig, "roc_recognition", subdir="TV1")  # results/figures/TV1/roc_recognition.png, 300 dpi
 ```
+
+Có sẵn `plot_roc`, `plot_confusion`, `plot_curves`. Màu gán theo thứ tự truyền vào, nên cả nhóm luôn truyền model theo một thứ tự cố định để mỗi model giữ một màu qua mọi hình.
 
 ---
 

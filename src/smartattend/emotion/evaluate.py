@@ -28,6 +28,7 @@ from sklearn.metrics import (
 from torch.utils.data import DataLoader
 
 from smartattend.common.interfaces import EMOTION_LABELS
+from smartattend.common.plot_style import apply_style, plot_confusion, save_fig
 from smartattend.emotion.dataset import FER2013Dataset, get_emotion_transforms
 from smartattend.emotion.models import get_emotion_model
 
@@ -40,37 +41,14 @@ def plot_confusion_matrix(
     output_path: Path,
     model_name: str,
 ) -> None:
-    """Plot row-normalized confusion matrix heatmap with percentage values."""
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    # Row-normalize (percentage of true class)
-    row_sums = cm.sum(axis=1, keepdims=True)
-    cm_norm = np.divide(cm, row_sums, out=np.zeros_like(cm, dtype=float), where=row_sums != 0) * 100
-
-    fig, ax = plt.subplots(figsize=(8, 7), dpi=150)
-    cax = ax.matshow(cm_norm, cmap="Blues", vmin=0, vmax=100)
-    fig.colorbar(cax, fraction=0.046, pad=0.04, label="Recall (%)")
-
-    ax.set_xticks(range(len(labels)))
-    ax.set_yticks(range(len(labels)))
-    ax.set_xticklabels([lbl.capitalize() for lbl in labels], rotation=45, ha="left", fontsize=10)
-    ax.set_yticklabels([lbl.capitalize() for lbl in labels], fontsize=10)
-
-    for i in range(len(labels)):
-        for j in range(len(labels)):
-            val = cm_norm[i, j]
-            count = cm[i, j]
-            color = "white" if val > 50 else "black"
-            ax.text(
-                j, i, f"{val:.1f}%\n({count})",
-                ha="center", va="center", color=color, fontsize=8
-            )
-
-    ax.set_xlabel("Predicted Emotion", fontsize=11, fontweight="bold", labelpad=10)
-    ax.set_ylabel("True Emotion", fontsize=11, fontweight="bold")
-    ax.set_title(f"Confusion Matrix (Normalized) - {model_name.capitalize()}", fontsize=12, fontweight="bold", pad=20)
-
-    fig.tight_layout()
-    fig.savefig(output_path)
+    """Plot the row-normalized confusion matrix (diagonal = per-class recall) in the shared report style."""
+    apply_style()
+    fig, _ = plot_confusion(
+        cm,
+        [lbl.capitalize() for lbl in labels],
+        title=f"Confusion Matrix (Normalized) - {model_name.capitalize()}",
+    )
+    output_path = save_fig(fig, output_path.name, root=output_path.parent)
     plt.close(fig)
     print(f"[SAVED] Confusion matrix -> {output_path}")
 

@@ -1,23 +1,25 @@
 """Per-frame processing pipeline (Member 4): detection -> liveness -> recognition -> emotion.
 
-No Qt import here, so the pipeline is unit-testable without a window or a camera.
-VideoThread calls `pipeline(frame_idx, frame_bgr)` and emits the returned list to the GUI.
-Order and SPOOF early stop: docs/members/TV4_LEADER_INTEGRATION.md section 4.1.
-Each face gets a track_id from the IoU tracker; the emotion cache and the attendance
-decision (section 4.5) are kept per track, then check-ins go to AttendanceDB.
+No Qt here, so it is unit-testable without a window or camera. VideoThread calls
+`pipeline(frame_idx, frame_bgr)` and emits the results to the GUI. Order and SPOOF early stop:
+docs/members/TV4_LEADER_INTEGRATION.md section 4.1. Each face gets a track_id from the IoU
+tracker; the emotion cache and the attendance decision (section 4.5) are kept per track.
+Identified employees' emotions go to the emotion_log table, at most once per `emotion_log_seconds`.
 """
 
 from __future__ import annotations
 
+import csv
 import logging
-import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable
 
 import numpy as np
 
+from smartattend.common.config import resolve
 from smartattend.common.interfaces import (
     EmotionClassifier,
     EmotionResult,
@@ -26,16 +28,17 @@ from smartattend.common.interfaces import (
     LivenessChecker,
     LivenessResult,
 )
-from smartattend.common.config import resolve
-from smartattend.common.metrics import l2_normalize, similarity_score
 
 from .attendance import AttendanceDecider
 from .attendance_db import AttendanceDB
+from .gallery import InMemoryGallery
+from .registration import laplacian_variance
 from .tracker import IoUTracker
 
 logger = logging.getLogger(__name__)
 
 UNKNOWN = "Unknown"
+UNCLEAR = "Face unclear"  # shown instead of a guess when the crop is too blurry or uncertain
 
 
 @dataclass
@@ -49,13 +52,14 @@ class FaceResult:
     employee_id: str | None = None  # None when the face matches nobody
     match_score: float | None = None
     emotion: EmotionResult | None = None
-    # Aligned RGB crop and its embedding, kept so the registration capture can reuse them
-    # without running the models again. `embedding` is None for SPOOF faces (recognition is skipped).
+    # Aligned RGB crop and its embedding, reused by the registration capture (embedding is None for SPOOF)
     face: np.ndarray | None = field(default=None, repr=False, compare=False)
     embedding: np.ndarray | None = field(default=None, repr=False, compare=False)
     track_id: int | None = None  # same person across frames (IoU tracker)
     checked_in_at: datetime | None = None  # this employee's check-in, while inside the cooldown
     new_checkin: bool = False  # True only on the frame a check-in was logged for this track
+    unclear: bool = False  # crop failed the recognition quality gate: not identified on this frame
+    closest: tuple[str, float] | None = None  # (name, score) of the nearest registered person, even if rejected
 
     @property
     def status(self) -> str:
@@ -63,74 +67,6 @@ class FaceResult:
         if not self.liveness.is_real:
             return "spoof"
         return "known" if self.employee_id is not None else "unknown"
-
-
-class InMemoryGallery:
-    """Stand-in for Hung's FaceDatabase (issue #20): same enroll/identify/find_duplicate idea, no SQLite.
-
-    Replace with FaceDatabase once it lands. The app calls identify() (video thread) and
-    find_duplicate() / enroll() / `in` (GUI thread), so every method takes the same lock.
-    """
-
-    def __init__(self, metric: str = "cosine", threshold: float = 0.45):
-        self.metric = metric
-        # similarity_score is "higher = more similar" for both metrics (euclidean -> -distance),
-        # so a distance threshold from the ROC curve is negated to compare the same way
-        self.min_score = threshold if metric == "cosine" else -threshold
-        self._ids: list[str] = []
-        self._names: list[str] = []
-        self._templates: list[np.ndarray] = []
-        self._lock = threading.Lock()
-
-    def __len__(self) -> int:
-        return len(self._ids)
-
-    def __contains__(self, employee_id: object) -> bool:
-        with self._lock:
-            return employee_id in self._ids
-
-    def name_of(self, employee_id: str) -> str | None:
-        with self._lock:
-            return self._names[self._ids.index(employee_id)] if employee_id in self._ids else None
-
-    def enroll(self, employee_id: str, name: str, embeddings: list[np.ndarray]) -> None:
-        """Store the mean of the registration embeddings as the person's template."""
-        if not embeddings:
-            raise ValueError("enroll() needs at least one embedding")
-        template = _template(embeddings)
-        with self._lock:
-            if employee_id in self._ids:
-                raise ValueError(f"Employee ID {employee_id!r} is already registered")
-            self._ids.append(employee_id)
-            self._names.append(name)
-            self._templates.append(template)
-
-    def identify(self, embedding: np.ndarray) -> tuple[str | None, str | None, float | None]:
-        """Return (employee_id, name, score) of the best match, or (None, None, score) below threshold."""
-        with self._lock:
-            if not self._templates:
-                return None, None, None
-            scores = similarity_score(np.stack(self._templates), embedding[None, :], self.metric)
-            best = int(np.argmax(scores))
-            score = float(scores[best])
-            if score < self.min_score:
-                return None, None, score
-            return self._ids[best], self._names[best], score
-
-    def find_duplicate(self, embeddings: list[np.ndarray]) -> str | None:
-        """Return the ID of an already registered person who matches these samples, if any.
-
-        Uses the same mean template and threshold as enroll()/identify(), so "duplicate"
-        means "the app would already recognise this person as X".
-        """
-        if not embeddings:
-            return None
-        return self.identify(_template(embeddings))[0]
-
-
-def _template(embeddings: list[np.ndarray]) -> np.ndarray:
-    """Re-normalised mean of the samples: the vector stored and compared for one person."""
-    return l2_normalize(np.mean(np.stack(embeddings), axis=0)).astype(np.float32)
 
 
 class Pipeline:
@@ -148,7 +84,10 @@ class Pipeline:
         attendance: AttendanceDecider | None = None,
         attendance_db: AttendanceDB | None = None,
         clock: Callable[[], datetime] = datetime.now,
-        emotion_log_interval_s: float = 10.0,
+        min_det_score: float = 0.0,
+        min_sharpness: float = 0.0,
+        debug_csv: str | Path | None = None,
+        emotion_log_seconds: float = 10.0,
     ):
         self.detector = detector
         self.liveness = liveness
@@ -160,14 +99,16 @@ class Pipeline:
         self.attendance = attendance  # None: no attendance decisions (e.g. pure pipeline tests)
         self.attendance_db = attendance_db
         self.clock = clock
-        self.emotion_log_interval_s = emotion_log_interval_s
-        # Last emotion per track, reused on frames where emotion is skipped
-        self._emotion_cache: dict[int, EmotionResult] = {}
-        self._last_emotion_log: dict[str, datetime] = {}
-        # Problems found while loading models, shown in the GUI (filled by build_pipeline)
-        self.warnings: list[str] = []
-        # Milliseconds spent in each stage on the last frame, for FPS tuning (TV4 plan section 4.7)
-        self.timings: dict[str, float] = {}
+        # Recognition quality gate: below either value the face is "unclear", never guessed
+        self.min_det_score = min_det_score
+        self.min_sharpness = min_sharpness
+        self._emotion_cache: dict[int, EmotionResult] = {}  # last emotion per track, reused on skipped frames
+        self.warnings: list[str] = []  # model-loading problems shown in the GUI (set by build_pipeline)
+        self.timings: dict[str, float] = {}  # ms per stage on the last frame, for FPS tuning (section 4.7)
+        self._csv = _ScoreLog(debug_csv) if debug_csv else None  # per-face scores for threshold tuning (#22)
+        # emotion_log throttle (TV3 plan section 4): one row per employee per N seconds; 0 = off
+        self.emotion_log_seconds = float(emotion_log_seconds)
+        self._emotion_logged_at: dict[str, datetime] = {}
 
     def __call__(self, frame_idx: int, frame_bgr: np.ndarray) -> list[FaceResult]:
         timings = dict.fromkeys(("detection", "liveness", "recognition", "emotion"), 0.0)
@@ -198,8 +139,11 @@ class Pipeline:
                 continue
 
             t = time.perf_counter()
-            embedding = self.embedder.embed(det.face)
-            employee_id, name, match_score = self.gallery.identify(embedding)
+            embedding = self.embedder.embed(det.face)  # always computed: registration reuses it
+            sharpness = laplacian_variance(det.face) if self.min_sharpness > 0 or self._csv else None
+            unclear = det.score < self.min_det_score or (self.min_sharpness > 0 and sharpness <= self.min_sharpness)
+            ranked = self.gallery.rank(embedding)
+            employee_id, name, match_score = (None, None, None) if unclear else self.gallery.decide(ranked)
             timings["recognition"] += _ms_since(t)
 
             t = time.perf_counter()
@@ -211,75 +155,78 @@ class Pipeline:
                 box=det.box,
                 det_score=det.score,
                 liveness=live,
-                name=name or UNKNOWN,
+                name=name or (UNCLEAR if unclear else UNKNOWN),
                 employee_id=employee_id,
                 match_score=match_score,
                 emotion=self._emotion_cache[track_id],
                 face=det.face,
                 embedding=embedding,
                 track_id=track_id,
+                unclear=unclear,
+                closest=(ranked[0][2], ranked[0][0]) if ranked else None,
             )
-            self._decide_attendance(result, now)
-            self._log_continuous_emotion(result, now)
+            if self.attendance is not None:
+                self._decide_attendance(result, now)
+            self._log_emotion(result, now)
+            if self._csv is not None:
+                self._csv.write(now, result, ranked, sharpness)
             results.append(result)
 
         self.timings = timings
         return results
 
-    def _log_continuous_emotion(self, result: FaceResult, now: datetime) -> None:
-
-        if self.attendance_db is None or result.employee_id is None or result.status != "known":
-
-            return
-
-        if not result.liveness.is_real or result.emotion is None:
-
-            return
-
-        last = self._last_emotion_log.get(result.employee_id)
-
-        if last is None or (now - last).total_seconds() >= self.emotion_log_interval_s:
-
-            self._last_emotion_log[result.employee_id] = now
-
-            conf = float(result.emotion.probs.max()) if result.emotion.probs is not None else None
-
-            self.attendance_db.log_emotion(
-
-                result.employee_id,
-
-                result.emotion.label,
-
-                confidence=conf,
-
-                timestamp=now,
-
-            )
-
-
-
     def _decide_attendance(self, result: FaceResult, now: datetime) -> None:
-        if self.attendance is None:
-            return
-        logged = self.attendance.update(result.track_id, True, result.employee_id, now)
+        frame_id = result.employee_id  # this frame's own match, before smoothing
+        # A newcomer can inherit a track (IoU) from the person who just left or stood behind them:
+        # once the face stops matching the track's identity for a few frames, the track starts over
+        previous = self.attendance.voted_identity(result.track_id)
+        if previous is not None and not result.unclear:
+            mismatched = self.gallery.score_of(previous, result.embedding) < self.gallery.min_score
+            self.attendance.note_mismatch(result.track_id, mismatched)
+        logged = self.attendance.update(result.track_id, True, frame_id, now)
         if logged is not None:
             if self.attendance_db is not None:
                 # The vote winner can differ from this frame's match: only keep the score if it is theirs
                 self.attendance_db.log_attendance(
                     logged,
-                    match_score=result.match_score if logged == result.employee_id else None,
+                    match_score=result.match_score if logged == frame_id else None,
                     liveness_score=result.liveness.score,
-                    emotion=result.emotion.label if result.emotion is not None else None,
+                    emotion=result.emotion.label,
                     timestamp=now,
                 )
             logger.info("Check-in: %s at %s", logged, now.strftime("%H:%M:%S"))
             result.new_checkin = True
+
+        # Show the track's vote winner (same rule as the check-in), not this frame's match:
+        # the label stops flickering and one lucky frame of a stranger no longer turns green
+        winner = self.attendance.voted_identity(result.track_id)
+        if winner != frame_id:
+            result.employee_id = winner
+            if winner is None:
+                result.name = UNCLEAR if result.unclear else UNKNOWN
+            else:
+                result.name = self.gallery.name_of(winner)
+                result.match_score = self.gallery.score_of(winner, result.embedding)
         result.checked_in_at = self.attendance.checked_in_at(result.employee_id, now)
 
+    def _log_emotion(self, result: FaceResult, now: datetime) -> None:
+        """Store the emotion of an identified (green-box) employee, at most once per emotion_log_seconds."""
+        employee_id = result.employee_id  # already the track's vote winner when attendance is on
+        if employee_id is None or self.attendance_db is None or self.emotion_log_seconds <= 0:
+            return
+        last = self._emotion_logged_at.get(employee_id)
+        if last is not None and (now - last).total_seconds() < self.emotion_log_seconds:
+            return
+        self._emotion_logged_at[employee_id] = now
+        emotion = result.emotion
+        self.attendance_db.log_emotion(employee_id, emotion.label, float(emotion.probs.max()), timestamp=now)
+    _log_continuous_emotion = _log_emotion
+
     def close(self) -> None:
-        close = getattr(self.detector, "close", None)
-        if close is not None:
-            close()
+        if hasattr(self.detector, "close"):
+            self.detector.close()
+        if self._csv is not None:
+            self._csv.close()
         if self.attendance_db is not None:
             self.attendance_db.close()
 
@@ -299,14 +246,46 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
         liveness=models.liveness,
         embedder=models.embedder,
         emotion=models.emotion,
-        gallery=InMemoryGallery(rec["metric"], rec["threshold"]),
+        gallery=InMemoryGallery(rec["metric"], rec["threshold"], rec["top_k"], rec["min_margin"]),
         emotion_every_n=cfg["emotion"]["every_n_frames"],
         tracker=IoUTracker(app["tracker_iou_threshold"], app["tracker_max_missed"]),
         attendance=AttendanceDecider.from_config(cfg, last_checkin=attendance_db.last_checkin),
         attendance_db=attendance_db,
+        min_det_score=float(rec["min_det_score"]),
+        min_sharpness=float(rec["min_sharpness"]),
+        debug_csv=resolve(app["debug_scores_csv"]) if app["debug_scores_csv"] else None,
+        emotion_log_seconds=float(app["emotion_log_seconds"]),
     )
     pipeline.warnings = models.warnings
     return pipeline
+
+
+class _ScoreLog:
+    """Appends one CSV row per face per frame: the raw scores behind each decision (app.debug_scores_csv)."""
+
+    HEADER = ("time", "track_id", "best_id", "best_score", "second_score", "det_score", "sharpness", "shown_id")
+
+    def __init__(self, path: str | Path):
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new = not path.exists() or path.stat().st_size == 0
+        self._file = open(path, "a", newline="", encoding="utf-8")
+        self._writer = csv.writer(self._file)
+        if new:
+            self._writer.writerow(self.HEADER)
+
+    def write(self, now: datetime, face: FaceResult, ranked: list, sharpness: float | None) -> None:
+        best = ranked[0] if ranked else (None, None, None)
+        second = ranked[1][0] if len(ranked) > 1 else None
+        self._writer.writerow([now.isoformat(timespec="milliseconds"), face.track_id, best[1], _r(best[0]),
+                               _r(second), _r(face.det_score), _r(sharpness), face.employee_id])
+
+    def close(self) -> None:
+        self._file.close()
+
+
+def _r(x: float | None) -> float | None:
+    return None if x is None else round(float(x), 4)
 
 
 def _ms_since(start: float) -> float:
