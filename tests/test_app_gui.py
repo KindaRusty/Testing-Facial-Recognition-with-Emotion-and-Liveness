@@ -246,7 +246,7 @@ def test_caption_bar_fits_a_long_name_and_emotion(app):
 
     from smartattend.app.overlay import CAPTION_HEIGHT, CAPTION_PADDING, caption, draw_faces
 
-    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    frame = np.zeros((480, 1000, 3), dtype=np.uint8)
     image = video_thread.bgr_to_qimage(frame)
     probs = np.eye(len(EMOTION_LABELS), dtype=np.float32)[EMOTION_LABELS.index("surprise")]
     face = FaceResult(box=(20, 100, 100, 100), det_score=0.9, liveness=LivenessResult(True, 0.9),
