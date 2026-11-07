@@ -148,6 +148,7 @@ class Pipeline:
         attendance: AttendanceDecider | None = None,
         attendance_db: AttendanceDB | None = None,
         clock: Callable[[], datetime] = datetime.now,
+        emotion_log_interval_s: float = 10.0,
     ):
         self.detector = detector
         self.liveness = liveness
@@ -159,8 +160,10 @@ class Pipeline:
         self.attendance = attendance  # None: no attendance decisions (e.g. pure pipeline tests)
         self.attendance_db = attendance_db
         self.clock = clock
+        self.emotion_log_interval_s = emotion_log_interval_s
         # Last emotion per track, reused on frames where emotion is skipped
         self._emotion_cache: dict[int, EmotionResult] = {}
+        self._last_emotion_log: dict[str, datetime] = {}
         # Problems found while loading models, shown in the GUI (filled by build_pipeline)
         self.warnings: list[str] = []
         # Milliseconds spent in each stage on the last frame, for FPS tuning (TV4 plan section 4.7)
@@ -217,10 +220,43 @@ class Pipeline:
                 track_id=track_id,
             )
             self._decide_attendance(result, now)
+            self._log_continuous_emotion(result, now)
             results.append(result)
 
         self.timings = timings
         return results
+
+    def _log_continuous_emotion(self, result: FaceResult, now: datetime) -> None:
+
+        if self.attendance_db is None or result.employee_id is None or result.status != "known":
+
+            return
+
+        if not result.liveness.is_real or result.emotion is None:
+
+            return
+
+        last = self._last_emotion_log.get(result.employee_id)
+
+        if last is None or (now - last).total_seconds() >= self.emotion_log_interval_s:
+
+            self._last_emotion_log[result.employee_id] = now
+
+            conf = float(result.emotion.probs.max()) if result.emotion.probs is not None else None
+
+            self.attendance_db.log_emotion(
+
+                result.employee_id,
+
+                result.emotion.label,
+
+                confidence=conf,
+
+                timestamp=now,
+
+            )
+
+
 
     def _decide_attendance(self, result: FaceResult, now: datetime) -> None:
         if self.attendance is None:

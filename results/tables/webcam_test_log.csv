@@ -1,7 +1,1 @@
 timestamp,member,target_emotion,predicted_emotion,confidence,match,model,raw_angry,raw_disgust,raw_fear,raw_happy,raw_sad,raw_surprise,raw_neutral,smooth_angry,smooth_disgust,smooth_fear,smooth_happy,smooth_sad,smooth_surprise,smooth_neutral
-2026-11-06 10:13:45,SmokeTester,happy,angry,0.3169,False,resnet18,0.3169,0.1824,0.0677,0.0678,0.1237,0.0434,0.1982,0.3169,0.1824,0.0677,0.0678,0.1237,0.0434,0.1982
-2026-11-06 10:18:46,SmokeTester,happy,angry,0.3169,False,resnet18,0.3169,0.1824,0.0677,0.0678,0.1237,0.0434,0.1982,0.3169,0.1824,0.0677,0.0678,0.1237,0.0434,0.1982
-2026-11-06 10:19:18,SmokeTester,happy,angry,0.3169,False,resnet18,0.3169,0.1824,0.0677,0.0678,0.1237,0.0434,0.1982,0.3169,0.1824,0.0677,0.0678,0.1237,0.0434,0.1982
-2026-11-06 10:21:27,SmokeTester,happy,angry,0.3169,False,resnet18,0.3169,0.1824,0.0677,0.0678,0.1237,0.0434,0.1982,0.3169,0.1824,0.0677,0.0678,0.1237,0.0434,0.1982
-2026-11-06 16:18:50,SmokeTester,happy,angry,0.3169,False,resnet18,0.3169,0.1824,0.0677,0.0678,0.1237,0.0434,0.1982,0.3169,0.1824,0.0677,0.0678,0.1237,0.0434,0.1982
-2026-11-06 16:19:14,SmokeTester,happy,angry,0.3169,False,resnet18,0.3169,0.1824,0.0677,0.0678,0.1237,0.0434,0.1982,0.3169,0.1824,0.0677,0.0678,0.1237,0.0434,0.1982

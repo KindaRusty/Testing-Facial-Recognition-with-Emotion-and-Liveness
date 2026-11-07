@@ -38,6 +38,54 @@ def log_sample(out_csv: Path, member: str, target: str | None, pred: str, conf: 
         writer.writerow([datetime.now().strftime("%Y-%m-%d %H:%M:%S"), member, target or "unspecified", pred, f"{conf:.4f}", match, model])
 
 
+def draw_side_panel(
+    frame: np.ndarray,
+    probs: np.ndarray | None,
+    pred_label: str,
+    target: str | None,
+    model: str,
+    fps: float,
+    use_ema: bool,
+) -> None:
+    """Draw a dedicated dark lateral UI table showing probabilities and controls."""
+    h, w = frame.shape[:2]
+    panel_w = 260
+    # Paint right panel dark grey/black
+    frame[:, -panel_w:] = (28, 28, 28)
+
+    # Header
+    cv2.putText(frame, f"Model: {model}  FPS: {fps:.1f}", (w - panel_w + 15, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (200, 200, 200), 1)
+    cv2.line(frame, (w - panel_w + 10, 58), (w - 10, 58), (70, 70, 70), 1)
+
+    target_str = target.upper() if target else "FREE RUN"
+    cv2.putText(frame, f"TARGET: {target_str}", (w - panel_w + 15, 82), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
+    cv2.line(frame, (w - panel_w + 10, 95), (w - 10, 95), (70, 70, 70), 1)
+
+    # Emotion table with percentage bars
+    bar_x = w - panel_w + 85
+    max_bar = 95
+    for i, emo in enumerate(EMOTION_LABELS):
+        y = 125 + i * 32
+        p = float(probs[i]) if probs is not None else 0.0
+        is_top = (emo == pred_label)
+        text_col = (0, 255, 0) if is_top else (220, 220, 220)
+        cv2.putText(frame, f"{emo[:7].capitalize():<7}", (w - panel_w + 15, y + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.42, text_col, 1)
+
+        # Bar track & active fill
+        cv2.rectangle(frame, (bar_x, y - 4), (bar_x + max_bar, y + 10), (50, 50, 50), -1)
+        bw = int(max_bar * np.clip(p, 0.0, 1.0))
+        bar_col = (0, 220, 0) if is_top else (180, 140, 50)
+        if bw > 0:
+            cv2.rectangle(frame, (bar_x, y - 4), (bar_x + bw, y + 10), bar_col, -1)
+        cv2.putText(frame, f"{p * 100:4.1f}%", (bar_x + max_bar + 6, y + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (220, 220, 220), 1)
+
+    # Footer controls
+    cv2.line(frame, (w - panel_w + 10, h - 85), (w - 10, h - 85), (70, 70, 70), 1)
+    cv2.putText(frame, f"EMA: {'ON (0.3)' if use_ema else 'OFF'}  [E]", (w - panel_w + 15, h - 65), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (100, 255, 100) if use_ema else (100, 100, 255), 1)
+    cv2.putText(frame, "Cycle: [C] | Log: [S]", (w - panel_w + 15, h - 42), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (180, 180, 180), 1)
+    cv2.putText(frame, "Quit: [Q]", (w - panel_w + 15, h - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (180, 180, 180), 1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Webcam Emotion Probe & Hard-Class Tester")
     parser.add_argument("--camera", type=int, default=0, help="Camera index")
@@ -104,13 +152,16 @@ def main() -> None:
         fps = 0.9 * fps + 0.1 / max(now - prev_time, 1e-6)
         prev_time = now
 
-        # On-screen text overlay
-        target_name = target_emotions[target_idx] or "None"
-        cv2.putText(frame, f"Model: {args.model} | FPS: {fps:.1f} | EMA: {'ON' if use_ema else 'OFF'} | Target: {target_name.upper()}", (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
-        if probs is not None:
-            for i, emo in enumerate(EMOTION_LABELS):
-                col = (0, 255, 0) if emo == pred_label else (200, 200, 200)
-                cv2.putText(frame, f"{emo:<8}: {probs[i]:.0%}", (10, 55 + i * 20), cv2.FONT_HERSHEY_SIMPLEX, 0.45, col, 1)
+        # Draw the dark side UI table
+        draw_side_panel(
+            frame=frame,
+            probs=probs,
+            pred_label=pred_label,
+            target=target_emotions[target_idx],
+            model=args.model,
+            fps=fps,
+            use_ema=use_ema,
+        )
 
         cv2.imshow("SmartAttend - Emotion Probe", frame)
         key = cv2.waitKey(1) & 0xFF

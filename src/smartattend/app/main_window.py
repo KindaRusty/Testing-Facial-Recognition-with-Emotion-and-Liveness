@@ -114,6 +114,8 @@ class MainWindow(QMainWindow):
             button = QPushButton(name)
             if name == "Register":
                 button.clicked.connect(self.open_register_dialog)
+            elif name == "Dashboard":
+                button.clicked.connect(self.open_dashboard_dialog)
             else:
                 button.clicked.connect(lambda _checked, n=name: self._not_implemented(n))
             bottom.addWidget(button)
@@ -204,7 +206,7 @@ class MainWindow(QMainWindow):
         self.status_label.setText("")
 
     def show_model_warnings(self, warnings: list[str]) -> None:
-        self.model_warning.setText("\n".join(f"\u26a0 {w}" for w in warnings))
+        self.model_warning.setText("\n".join(f"[Warning] {w}" for w in warnings))
         self.model_warning.setVisible(bool(warnings))
 
     def refresh_today(self) -> None:
@@ -283,6 +285,12 @@ class MainWindow(QMainWindow):
             QMessageBox.No,
         )
         return answer == QMessageBox.Yes
+
+    def open_dashboard_dialog(self) -> None:
+        from .dashboard import DashboardDialog
+
+        dialog = DashboardDialog(self.attendance_db, parent=self)
+        dialog.exec_()
 
     def _not_implemented(self, name: str) -> None:
         self.statusBar().showMessage(f"{name}: not implemented yet", 3000)
