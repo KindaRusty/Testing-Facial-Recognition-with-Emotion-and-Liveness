@@ -88,6 +88,8 @@ class MainWindow(QMainWindow):
             button = self.buttons[name] = QPushButton(name)
             if name == "Register":
                 button.clicked.connect(self.open_register_dialog)
+            elif name == "Dashboard":
+                button.clicked.connect(self.open_dashboard_dialog)
             else:
                 button.clicked.connect(
                     lambda _checked, n=name: self.statusBar().showMessage(f"{n}: not implemented yet", 3000)
@@ -258,6 +260,12 @@ class MainWindow(QMainWindow):
                                       f"This face is possibly already registered as {label}.\nRegister anyway?",
                                       QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         return answer == QMessageBox.Yes
+
+    def open_dashboard_dialog(self) -> None:
+        from .dashboard import DashboardDialog
+
+        dialog = DashboardDialog(self.attendance_db, parent=self)
+        dialog.exec_()
 
     def closeEvent(self, event) -> None:
         self.video_thread.stop()

@@ -87,7 +87,7 @@ class Pipeline:
         min_det_score: float = 0.0,
         min_sharpness: float = 0.0,
         debug_csv: str | Path | None = None,
-        emotion_log_seconds: float = 0.0,
+        emotion_log_seconds: float = 10.0,
     ):
         self.detector = detector
         self.liveness = liveness
@@ -220,6 +220,7 @@ class Pipeline:
         self._emotion_logged_at[employee_id] = now
         emotion = result.emotion
         self.attendance_db.log_emotion(employee_id, emotion.label, float(emotion.probs.max()), timestamp=now)
+    _log_continuous_emotion = _log_emotion
 
     def close(self) -> None:
         if hasattr(self.detector, "close"):
