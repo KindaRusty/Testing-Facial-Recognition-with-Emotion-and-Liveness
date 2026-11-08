@@ -65,18 +65,10 @@ class TorchEmotionClassifier(EmotionClassifier):
         ckpt = torch.load(Path(weights), map_location=self.device, weights_only=False)
         state = ckpt.get("model_state_dict", ckpt) if isinstance(ckpt, dict) else ckpt
 
-        self.model_name: str = (
-            (ckpt.get("model_name") if isinstance(ckpt, dict) else None)
-            or cfg_emo.get("backbone")
-            or "resnet18"
-        )
-
-        self.input_size = int(
-            ckpt.get("img_size", cfg_emo.get("input_size", 96 if self.model_name == "resnet18" else 48))
-            if isinstance(ckpt, dict)
-            else cfg_emo.get("input_size", 48)
-        )
-
+        ckpt_meta = ckpt if isinstance(ckpt, dict) else {}
+        is_mini = "mini" in str(weights).lower()
+        self.model_name = "mini_xception" if is_mini else ckpt_meta.get("model_name") or cfg_emo.get("backbone", "resnet18")
+        self.input_size = 48 if is_mini else int(ckpt_meta.get("img_size") or cfg_emo.get("input_size", 96))
         labels = ckpt.get("labels") if isinstance(ckpt, dict) else None
         if labels and tuple(labels) not in (EMOTION_LABELS, IMAGEFOLDER_EMOTION_LABELS):
             raise ValueError(f"checkpoint label order {labels} differs from EMOTION_LABELS {EMOTION_LABELS}")

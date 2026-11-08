@@ -116,7 +116,26 @@ class AttendanceDB:
             (employee_id, _fmt(timestamp), emotion, confidence),
         )
 
-    # ---- security events (Kien's innovation, #53) ----------------------------------------
+    def get_emotion_logs(
+        self, employee_id: str | None = None, since: datetime | None = None
+    ) -> list[tuple[datetime, str, str, float | None]]:
+        sql = "SELECT timestamp, employee_id, emotion, confidence FROM emotion_log WHERE 1=1"
+        params = []
+        if employee_id:
+            sql += " AND employee_id = ?"
+            params.append(employee_id)
+        if since:
+            sql += " AND timestamp >= ?"
+            params.append(_fmt(since))
+        sql += " ORDER BY timestamp ASC"
+        rows = self._query(sql, tuple(params))
+        return [(datetime.strptime(ts, TIME_FORMAT), emp, emo, conf) for ts, emp, emo, conf in rows]
+
+    def get_logged_employees(self) -> list[str]:
+        rows = self._query("SELECT DISTINCT employee_id FROM emotion_log ORDER BY employee_id", ())
+        return [r[0] for r in rows if r[0]]
+
+    # ---- security events (Kien's innovation) ----
 
     def log_unknown(
         self,

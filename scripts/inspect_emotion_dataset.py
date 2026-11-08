@@ -25,6 +25,7 @@ import numpy as np
 from PIL import Image
 
 from smartattend.common.interfaces import EMOTION_LABELS
+from smartattend.common.plot_style import PALETTE, apply_style, save_fig
 from smartattend.emotion.dataset import (
     IMAGEFOLDER_EMOTION_LABELS,
     IMAGEFOLDER_TO_CANONICAL,
@@ -116,17 +117,19 @@ def plot_class_distribution(
     x = np.arange(len(labels))
     width = 0.38
 
-    fig, ax1 = plt.subplots(figsize=(10, 6), dpi=150)
+    apply_style()
+    fig, ax1 = plt.subplots(figsize=(10, 6))
 
-    rects1 = ax1.bar(x - width / 2, train_counts, width, label="Train", color="#2b5c8f", edgecolor="black", linewidth=0.8)
-    rects2 = ax1.bar(x + width / 2, test_counts, width, label="Test", color="#e27c38", edgecolor="black", linewidth=0.8)
+    rects1 = ax1.bar(x - width / 2, train_counts, width, label="Train", color=PALETTE[0])
+    rects2 = ax1.bar(x + width / 2, test_counts, width, label="Test", color=PALETTE[1])
 
-    ax1.set_ylabel("Number of Images", fontsize=12, fontweight="bold")
-    ax1.set_title("FER-2013 Class Distribution (Emotion Recognition)", fontsize=14, fontweight="bold", pad=15)
+    ax1.set_ylabel("Number of Images")
+    ax1.set_title("FER-2013 Class Distribution (Emotion Recognition)")
     ax1.set_xticks(x)
     ax1.set_xticklabels([f"{lbl.capitalize()}\n({IMAGEFOLDER_TO_CANONICAL[CANONICAL_TO_IMAGEFOLDER[i]]})" for i, lbl in enumerate(labels)], fontsize=10)
-    ax1.grid(axis="y", linestyle="--", alpha=0.4)
-    ax1.legend(fontsize=11)
+    ax1.grid(False, axis="x")
+    ax1.margins(y=0.14)  # headroom for the labels above the tallest bar
+    ax1.legend()
 
     # Annotate percentages on train bars
     for rect, pct, count in zip(rects1, train_pcts, train_counts):
@@ -154,8 +157,7 @@ def plot_class_distribution(
         bbox=dict(boxstyle="round,pad=0.5", facecolor="#fff2b2", edgecolor="#d4a017", alpha=0.9),
     )
 
-    fig.tight_layout()
-    fig.savefig(output_path)
+    save_fig(fig, output_path.name, root=output_path.parent)
     plt.close(fig)
     print(f"[SAVED] Class distribution chart -> {output_path}")
 
@@ -169,11 +171,11 @@ def save_sample_grid(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     classes = list(EMOTION_LABELS)
 
+    apply_style()
     fig, axes = plt.subplots(
         nrows=len(classes),
         ncols=samples_per_class,
         figsize=(samples_per_class * 1.2, len(classes) * 1.3),
-        dpi=150,
     )
 
     if len(classes) == 1:
@@ -195,7 +197,7 @@ def save_sample_grid(
 
     fig.suptitle("FER-2013 Emotion Class Samples (48x48 Grayscale)", fontsize=13, fontweight="bold", y=0.995)
     fig.tight_layout()
-    fig.savefig(output_path)
+    save_fig(fig, output_path.name, root=output_path.parent)
     plt.close(fig)
     print(f"[SAVED] Sample grid -> {output_path}")
 
