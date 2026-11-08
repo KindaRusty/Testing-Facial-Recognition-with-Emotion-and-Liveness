@@ -41,9 +41,14 @@ CREATE INDEX IF NOT EXISTS idx_embeddings_employee ON embeddings(employee_id);
 
 
 class FaceDatabase:
-    def __init__(self, db_path: str | Path, *, threshold: float, metric: str = "cosine"):
-        # `threshold` has no default on purpose: it must come from configs/config.yaml
-        # (recognition.threshold, set from recognition_auc.csv), never be hard-coded.
+    def __init__(self, db_path: str | Path, metric: str = "cosine", threshold: float | None = None):
+        # Same signature as the plan (docs/members/TV1_..., section 3.5). Without an explicit
+        # threshold the value is read from configs/config.yaml (recognition.threshold, chosen
+        # from recognition_auc.csv) instead of being hard-coded here.
+        if threshold is None:
+            from smartattend.common.config import load_config
+
+            threshold = load_config()["recognition"]["threshold"]
         if metric not in ("cosine", "euclidean"):
             raise ValueError(f"Unknown metric: {metric!r}")
         self.metric = metric
