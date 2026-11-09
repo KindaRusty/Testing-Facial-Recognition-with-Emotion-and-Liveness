@@ -1,4 +1,4 @@
-"""Train the face recognition embedder (Member 1). Losses: softmax, triplet.
+"""Train the face recognition embedder (Member 1). Losses: softmax, triplet, arcface.
 
 Usage (repo root, `pip install -e .` already done):
     # local smoke test on CPU (a few batches, 50 identities; not logged to experiments.csv)
@@ -11,6 +11,10 @@ Usage (repo root, `pip install -e .` already done):
     # batch-hard triplet training; generate a separate dev pair file first
     python scripts/make_dev_pairs.py
     python -m smartattend.recognition.train --loss triplet --dev-pairs data/processed/dev_pairs_val.txt
+
+    # ArcFace from the softmax weights, margin ramped 0 -> 0.5 over the first epochs
+    python -m smartattend.recognition.train --loss arcface --init-weights softmax_best.pth \
+        --lr 0.02 --label-smoothing 0 --arc-warmup-epochs 3 --dev-pairs data/processed/dev_pairs_val.txt
 
 Defaults for backbone / embedding size / input size come from configs/config.yaml.
 Files written to --ckpt-dir for a run called <run>:
@@ -53,7 +57,7 @@ from smartattend.recognition.dataset import (
 from smartattend.recognition.evaluate import embed_images
 from smartattend.recognition.experiments import append_experiment
 from smartattend.recognition.losses import BatchHardTripletLoss
-from smartattend.recognition.models import EmbeddingNet, SoftmaxClassifier, count_parameters
+from smartattend.recognition.models import ArcFaceClassifier, EmbeddingNet, SoftmaxClassifier, count_parameters
 
 log = logging.getLogger("recognition.train")
 
@@ -63,11 +67,11 @@ def parse_args(cfg: dict) -> argparse.Namespace:
     data_root = Path(resolve(cfg["paths"]["data_root"]))
     weights_root = Path(resolve(cfg["paths"]["weights_root"]))
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--loss", choices=["softmax", "triplet"], default="softmax")
+    p.add_argument("--loss", choices=["softmax", "triplet", "arcface"], default="softmax")
     p.add_argument("--run-name", default=None, help="defaults to the loss name")
     p.add_argument("--epochs", type=int, default=25)
     p.add_argument("--batch-size", type=int, default=256)
-    p.add_argument("--lr", type=float, default=None, help="default: 0.1 softmax, 3e-4 triplet")
+    p.add_argument("--lr", type=float, default=None, help="default: 0.1 softmax, 3e-4 triplet, 0.02 arcface")
     p.add_argument("--weight-decay", type=float, default=5e-4)
     p.add_argument("--label-smoothing", type=float, default=0.1)
     p.add_argument("--warmup-epochs", type=float, default=1.0, help="linear LR warm-up before cosine decay")
@@ -88,14 +92,18 @@ def parse_args(cfg: dict) -> argparse.Namespace:
     p.add_argument("--p", type=int, default=32, help="triplet: identities per batch")
     p.add_argument("--k", type=int, default=4, help="triplet: images per identity per batch")
     p.add_argument("--batches-per-epoch", type=int, default=0, help="triplet: 0 = about one pass over the images")
-    p.add_argument("--dev-pairs", default=None, help="triplet: labeled dev pairs used to pick the best epoch")
+    p.add_argument("--arc-scale", type=float, default=30.0, help="arcface: logit scale s")
+    p.add_argument("--arc-margin", type=float, default=0.5, help="arcface: target angular margin m (radians)")
+    p.add_argument("--arc-warmup-epochs", type=float, default=3.0,
+                   help="arcface: ramp the margin linearly from 0 to --arc-margin over this many epochs")
+    p.add_argument("--dev-pairs", default=None, help="triplet/arcface: labeled dev pairs used to pick the best epoch")
     p.add_argument("--dev-max-pairs", type=int, default=0, help="smoke test: only use the first N dev pairs")
     p.add_argument("--no-log", action="store_true", help="do not append a row to experiments.csv")
     p.add_argument("--results-dir", default=str(resolve(cfg["paths"]["results_root"])),
                    help="where results/tables/experiments.csv is written")
     args = p.parse_args()
     if args.lr is None:
-        args.lr = 0.1 if args.loss == "softmax" else 3e-4
+        args.lr = {"softmax": 0.1, "triplet": 3e-4, "arcface": 0.02}[args.loss]
     return args
 
 
@@ -144,6 +152,7 @@ def main() -> None:
     args = parse_args(cfg)
     run = args.run_name or args.loss
     triplet = args.loss == "triplet"
+    arcface = args.loss == "arcface"
     seed_everything(args.seed)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -178,8 +187,11 @@ def main() -> None:
             seed=args.seed,
         )
         train_loader = DataLoader(train_ds, batch_sampler=sampler, **loader_kw)
+    else:
+        train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True, drop_last=True, **loader_kw)
+    if triplet or arcface:
         if not args.dev_pairs:
-            raise SystemExit("--loss triplet requires --dev-pairs; generate it with scripts/make_dev_pairs.py.")
+            raise SystemExit(f"--loss {args.loss} requires --dev-pairs; generate it with scripts/make_dev_pairs.py.")
         dev_pairs = read_pairs(args.dev_pairs, args.data_root)
         if args.dev_max_pairs:
             dev_pairs = dev_pairs[:args.dev_max_pairs]
@@ -187,8 +199,6 @@ def main() -> None:
         labels = pair_data[3]
         if set(labels.tolist()) != {0, 1}:
             raise SystemExit("Dev pairs must be labeled and include both same- and different-person pairs.")
-    else:
-        train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True, drop_last=True, **loader_kw)
     val_loader = DataLoader(val_ds, batch_size=args.batch_size, shuffle=False, **loader_kw)
     test_loader = DataLoader(test_ds, batch_size=args.batch_size, shuffle=False, **loader_kw)
 
@@ -208,6 +218,11 @@ def main() -> None:
         criterion = BatchHardTripletLoss(args.margin)
         optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
         args.batch_size = sampler.p * args.k
+    elif arcface:
+        model = ArcFaceClassifier(embedder, num_classes, s=args.arc_scale, m=0.0).to(device)
+        optimizer = torch.optim.SGD(
+            model.parameters(), lr=args.lr, momentum=0.9, weight_decay=args.weight_decay
+        )
     else:
         model = SoftmaxClassifier(embedder, num_classes).to(device)
         optimizer = torch.optim.SGD(
@@ -218,6 +233,7 @@ def main() -> None:
         steps_per_epoch = min(steps_per_epoch, args.max_batches)
     total_steps = max(args.epochs * steps_per_epoch, 1)
     warmup_steps = int(args.warmup_epochs * steps_per_epoch)
+    arc_warmup_steps = int(args.arc_warmup_epochs * steps_per_epoch)
 
     def lr_lambda(step: int) -> float:
         if step < warmup_steps:
@@ -255,11 +271,18 @@ def main() -> None:
             "triplet: P=%d K=%d batch=%d batches/epoch=%d margin=%.2f lr=%g dev_pairs=%d",
             sampler.p, args.k, sampler.p * args.k, len(train_loader), args.margin, args.lr, len(dev_pairs),
         )
+    if arcface:
+        log.info(
+            "arcface: s=%g m=%g (ramp over %g epochs) lr=%g dev_pairs=%d",
+            args.arc_scale, args.arc_margin, args.arc_warmup_epochs, args.lr, len(dev_pairs),
+        )
     if not log_path.exists():
         with open(log_path, "w", newline="") as f:
             header = (
                 ["epoch", "train_loss", "d_ap", "d_an", "violating", "dev_auc", "lr", "seconds"]
                 if triplet
+                else ["epoch", "train_loss", "train_acc", "dev_auc", "margin", "lr", "seconds"]
+                if arcface
                 else ["epoch", "train_loss", "train_acc", "val_acc", "lr", "seconds"]
             )
             csv.writer(f).writerow(header)
@@ -270,13 +293,21 @@ def main() -> None:
         t0 = time.time()
         loss_sum = correct = seen = 0
         d_ap_sum = d_an_sum = viol_sum = 0.0
+        m_now = 0.0
         for i, (x, y) in enumerate(train_loader):
             if args.max_batches and i >= args.max_batches:
                 break
             x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
+            if arcface:
+                ramp = min(1.0, (epoch * steps_per_epoch + i) / arc_warmup_steps) if arc_warmup_steps else 1.0
+                m_now = args.arc_margin * ramp
+                model.head.set_margin(m_now)
             with torch.autocast(device_type=device.type, enabled=use_amp):
                 if triplet:
                     embeddings = model(x)
+                elif arcface:
+                    margin_logits, logits, _ = model(x, y)
+                    loss = F.cross_entropy(margin_logits, y, label_smoothing=args.label_smoothing)
                 else:
                     logits, _ = model(x)
                     loss = F.cross_entropy(logits, y, label_smoothing=args.label_smoothing)
@@ -314,6 +345,17 @@ def main() -> None:
                 epoch + 1, f"{loss_sum / n:.5f}", f"{d_ap_sum / n:.4f}", f"{d_an_sum / n:.4f}",
                 f"{viol_sum / n:.4f}", f"{score:.5f}", f"{lr_now:.6f}", f"{secs:.0f}",
             ]
+        elif arcface:
+            score = dev_auc(embedder_of(model), pair_data, args.input_size, device, 256, args.workers)
+            log.info(
+                "epoch %d/%d  loss %.4f  train_acc %.4f  dev_auc %.4f  m %.3f  lr %.5f  %.0fs",
+                epoch + 1, args.epochs, loss_sum / max(seen, 1), correct / max(seen, 1),
+                score, m_now, lr_now, secs,
+            )
+            row = [
+                epoch + 1, f"{loss_sum / max(seen, 1):.5f}", f"{correct / max(seen, 1):.5f}",
+                f"{score:.5f}", f"{m_now:.3f}", f"{lr_now:.6f}", f"{secs:.0f}",
+            ]
         else:
             score = evaluate(model, val_loader, device, use_amp, args.max_batches)
             log.info(
@@ -342,6 +384,13 @@ def main() -> None:
                     "loss": f"triplet_m{args.margin}", "optimizer": "adam", "margin": args.margin,
                     "p": sampler.p, "k": args.k, "dev_auc": round(score, 5),
                 })
+            elif arcface:
+                meta.update({
+                    "loss": f"arcface_s{args.arc_scale:g}_m{args.arc_margin:g}", "optimizer": "sgd",
+                    "arc_scale": args.arc_scale, "arc_margin": args.arc_margin,
+                    "arc_warmup_epochs": args.arc_warmup_epochs, "label_smoothing": args.label_smoothing,
+                    "init_weights": args.init_weights, "dev_auc": round(score, 5),
+                })
             else:
                 # The best epoch is chosen by val_acc, never by test_acc.
                 best_test_acc = evaluate(model, test_loader, device, use_amp, args.max_batches)
@@ -364,7 +413,7 @@ def main() -> None:
             last_path,
         )
 
-    if triplet:
+    if triplet or arcface:
         log.info("Done. best dev_auc=%.4f. Deployable weights: %s", best_acc, best_path)
     else:
         log.info(
@@ -383,14 +432,22 @@ def main() -> None:
     )
     if triplet:
         notes += f"P={sampler.p}; K={args.k}; margin={args.margin}; best chosen on dev pairs"
+    elif arcface:
+        notes += (
+            f"s={args.arc_scale:g}; m={args.arc_margin:g}; arc_warmup_epochs={args.arc_warmup_epochs:g}; "
+            f"init={Path(args.init_weights).name if args.init_weights else 'imagenet'}; "
+            f"label_smoothing={args.label_smoothing}; best chosen on dev pairs"
+        )
     else:
         notes += f"test_acc={best_test_acc:.4f}; label_smoothing={args.label_smoothing}"
     append_experiment(csv_path, {
         "date": datetime.date.today().isoformat(), "member": "TV1", "module": "recognition",
         "run_name": run, "backbone": args.backbone,
-        "loss": f"triplet_m{args.margin}" if triplet else "ce", "lr": args.lr,
+        "loss": (f"triplet_m{args.margin}" if triplet
+                 else f"arcface_s{args.arc_scale:g}_m{args.arc_margin:g}" if arcface else "ce"),
+        "lr": args.lr,
         "batch_size": args.batch_size, "epochs": args.epochs, "optimizer": "adam" if triplet else "sgd",
-        "augmentation": "flip+crop+jitter", "metric_name": "dev_auc_cosine" if triplet else "val_acc",
+        "augmentation": "flip+crop+jitter", "metric_name": "dev_auc_cosine" if (triplet or arcface) else "val_acc",
         "metric_value": round(best_acc, 4),
         "weights_file": best_path.name,
         "notes": notes,
