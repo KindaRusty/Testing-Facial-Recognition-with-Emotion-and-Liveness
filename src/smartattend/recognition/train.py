@@ -370,7 +370,7 @@ def main() -> None:
         with open(log_path, "a", newline="") as f:
             csv.writer(f).writerow(row)
 
-        if score > best_acc:
+        if score > best_acc and (not arcface or epoch >= args.arc_warmup_epochs):   
             best_acc = score
             torch.save(embedder_of(model).state_dict(), best_path)  # state_dict only (docs/03 section 5)
             meta = {
