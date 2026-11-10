@@ -143,7 +143,7 @@ def cmd_roc(args) -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     unique, idx_a, idx_b, labels = index_pairs(read_pairs(args.pairs, args.data_root))
 
-    curves, points = {}, {}
+    curves = {}
     for r in final:
         model, input_size, _ = load_embedder(Path(args.weights_dir) / r["weights"], device, cfg["recognition"], False)
         emb = embed_images(model, unique, input_size, device, 256, args.workers)
@@ -151,13 +151,16 @@ def cmd_roc(args) -> None:
         if abs(stats["auc"] - float(r["auc"])) > 5e-4:
             print(f"WARNING: {r['loss']} AUC {stats['auc']:.5f} differs from the table ({r['auc']}). Check the weights file.")
         curves[r["loss"]] = (fpr, tpr, stats["auc"])
-        points[r["loss"]] = (0.01, stats["tpr_at_fpr1"])  # dot = operating point at FPR = 1%
         print(f"{r['loss']:8s} {r['model']:12s} AUC {stats['auc']:.4f}  TPR@FPR1% {stats['tpr_at_fpr1']:.4f}")
 
     apply_style()
-    fig, _ = plot_roc(curves, title="ROC on verification_pairs_val (cosine)", operating_points=points)
+    fig, ax = plot_roc(curves, title="ROC on verification_pairs_val (cosine)")
+    # The three models have almost the same TPR at FPR = 1% (0.57-0.58), so dots would overlap
+    # and look like only one model was marked. A guide line shows where that operating point is.
+    ax.axvline(0.01, color="#8a8984", linestyle=":", linewidth=1.2, label="FPR = 1%")
+    ax.legend(loc="lower right")
     out = save_fig(fig, "roc_recognition", root=results / "figures")
-    print(f"Saved {out}  (dots mark FPR = 1%; euclidean on unit vectors gives the same curve)")
+    print(f"Saved {out}  (euclidean on unit vectors gives the same curve)")
 
 
 def main() -> None:
