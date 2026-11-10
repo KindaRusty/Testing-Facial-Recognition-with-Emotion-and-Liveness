@@ -12,6 +12,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from smartattend.common.interfaces import EMBEDDING_DIM
+from smartattend.recognition.losses import ArcFaceHead
 
 
 class EmbeddingNet(nn.Module):
@@ -65,6 +66,24 @@ class SoftmaxClassifier(nn.Module):
     def forward(self, x: torch.Tensor):
         emb = self.embedder(x)
         return self.fc(emb), emb
+
+
+class ArcFaceClassifier(nn.Module):
+    """Embedder + ArcFaceHead over the training identities.
+
+    forward(x, labels) returns (margin_logits, plain_logits, embedding). Save only
+    `model.embedder.state_dict()` as the deployable weights, like SoftmaxClassifier.
+    """
+
+    def __init__(self, embedder: EmbeddingNet, num_classes: int, s: float = 30.0, m: float = 0.5):
+        super().__init__()
+        self.embedder = embedder
+        self.head = ArcFaceHead(embedder.emb_dim, num_classes, s=s, m=m)
+
+    def forward(self, x: torch.Tensor, labels: torch.Tensor):
+        emb = self.embedder(x)
+        margin_logits, plain_logits = self.head(emb, labels)
+        return margin_logits, plain_logits, emb
 
 
 def count_parameters(model: nn.Module) -> int:
