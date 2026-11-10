@@ -140,6 +140,53 @@ def test_timings_cover_every_stage(frame):
     assert all(ms >= 0 for ms in pipeline.timings.values())
 
 
+# --- Two faces in the frame (#52) ---
+
+
+def face_at(x, seed):
+    face = make_face(seed)
+    return DetectedFace(box=(x, 80, 120, 120), face=face.face, score=face.score)
+
+
+class LivenessByCrop:
+    """REAL for the crops in `real`, SPOOF for every other crop."""
+
+    def __init__(self, real):
+        self.real = [crop.tobytes() for crop in real]
+
+    def check(self, face):
+        is_real = face.tobytes() in self.real
+        return LivenessResult(is_real=is_real, score=0.9 if is_real else 0.1)
+
+
+def test_two_faces_get_their_own_track_identity_and_emotion(frame):
+    left, right = face_at(40, seed=1), face_at(400, seed=2)
+    gallery = InMemoryGallery("cosine", 0.45)
+    gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(left.face)])
+    emotion = CountingEmotion()
+    pipeline = build([left, right], gallery=gallery, emotion=emotion, every_n=3)
+
+    frames = [pipeline(i, frame) for i in range(4)]
+    assert all(len(results) == 2 for results in frames)
+    first, last = frames[0], frames[-1]
+    assert first[0].track_id != first[1].track_id
+    assert [r.track_id for r in last] == [r.track_id for r in first]  # tracks are stable across frames
+    assert (first[0].status, first[0].employee_id) == ("known", "EMP001")
+    assert first[1].status == "unknown"
+    assert all(r.emotion is not None for results in frames for r in results)
+    assert emotion.calls == 4  # frames 0 and 3, for each of the two faces
+
+
+def test_spoof_next_to_a_real_face_only_stops_the_spoof(frame):
+    real, spoof = face_at(40, seed=1), face_at(400, seed=2)
+    embedder = CountingEmbedder()
+    pipeline = build([real, spoof], liveness=LivenessByCrop([real.face]), embedder=embedder)
+    first, second = pipeline(0, frame)
+    assert first.status == "unknown" and first.emotion is not None
+    assert second.status == "spoof" and second.name is None and second.emotion is None
+    assert embedder.calls == 1  # only the real face was embedded
+
+
 # --- Recognition tuning (group A): per-sample gallery, margin, quality gate, smoothed label ---
 
 
