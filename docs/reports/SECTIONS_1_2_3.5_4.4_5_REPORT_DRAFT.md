@@ -5,7 +5,7 @@
 **Page budget:** 1 Introduction 0.5 p · 2 System Framework 1.25 p · 3.5 UI & Integration 0.75 p · 4.4 System Performance 0.25 p · 5 Conclusion 0.25 p
 **Source evidence:** [`results/tables/system_performance.csv`](../../results/tables/system_performance.csv) (from `scripts/benchmark_pipeline.py`), [`results/tables/TV1/week2/recognition_auc.csv`](../../results/tables/TV1/week2/recognition_auc.csv), [`results/tables/emotion_results.csv`](../../results/tables/emotion_results.csv), [`configs/config.yaml`](../../configs/config.yaml), [`docs/SYSTEM_TEST_PLAN.md`](../SYSTEM_TEST_PLAN.md)
 
-> Items marked **[TODO]** need a number or a result that does not exist yet (mainly anything that needs the real liveness model, issue #29). Every other number traces back to the files above.
+> Items marked **[TODO]** need a number or a result that does not exist yet (webcam threshold #22, ArcFace #23, the Milestone 2 system test and the GUI screenshot). Every other number traces back to the files above or to [`results/tables/liveness_eval.csv`](../../results/tables/liveness_eval.csv).
 
 ---
 
@@ -83,7 +83,7 @@ When a live face matches nobody for 2 s, a yellow "Unknown person" banner invite
 
 **Thread architecture.** The application uses PyQt5 with two threads. A `VideoThread` (`QThread`) reads the webcam at 640×480, runs the whole pipeline and emits the frame, the per-face results and the FPS to the GUI thread through a Qt signal. The GUI thread only draws. No model ever runs on the GUI thread, so the window stays responsive even when inference is slow, and a model error is reported in the window instead of freezing it. Frames are emitted as `QImage` because `QPixmap` must only be created on the GUI thread.
 
-**Display.** Each face gets a coloured box and a caption: green for an identified live employee, yellow for an unknown live person, red for a spoof. The side panel shows the name, employee ID and match score, a REAL/SPOOF badge with the liveness score, the emotion label and icon, the check-in time and today's list. [**Figure 5**: annotated GUI screenshot, TODO once liveness is real]
+**Display.** Each face gets a coloured box and a caption: green for an identified live employee, yellow for an unknown live person, red for a spoof. The side panel shows the name, employee ID and match score, a REAL/SPOOF badge with the liveness score, the emotion label and icon, the check-in time and today's list. [**Figure 5**: the main window with all real models. Left: an identified live employee (green box) and a phone-screen spoof (red box). Right: name, ID and match score, REAL/SPOOF badge with the liveness score, emotion icon, check-in time and today's list. TODO: insert the screenshot]
 
 **Tracking.** An IoU tracker (IoU ≥ 0.3, a track survives 5 missed frames) gives each face a track ID that stays the same across frames. All temporal logic is kept per track, so two people in front of the camera never share state, and a newcomer never inherits the previous person's votes.
 
@@ -101,19 +101,19 @@ The label shown on screen is the track's vote winner rather than the single-fram
 
 ## 4.4 System Performance
 
-**Speed.** We measured the full pipeline with `scripts/benchmark_pipeline.py`, which runs exactly the application's pipeline (640×480, real models) without the window and records the time spent in each stage. Table X shows the mean over 300 frames of a recorded webcam video on a laptop CPU (Intel Core i5-12450HX, PyTorch with 4 threads, no GPU).
+**Speed.** We measured the full pipeline with `scripts/benchmark_pipeline.py`, which runs exactly the application's pipeline (640×480 webcam frames, all three real models) without the window and records the time spent in each stage. Table X shows the results on the demo laptop (Intel Core i5-12450HX, PyTorch with 4 threads, no GPU), measured live from the webcam: 600 frames with one face, and 300 frames with two faces (the webcam frame tiled side by side).
 
-| Stage | 1 face: mean ms/frame | 1 face: p95 | 2 faces: mean ms/frame |
-|---|---|---|---|
-| Detection (MediaPipe) | 3.8 | 4.6 | 4.0 |
-| Liveness (MobileNetV3) | [TODO] | [TODO] | [TODO] |
-| Recognition (ResNet-18 triplet) | 19.1 | 21.7 | 37.4 |
-| Emotion (ResNet-18, every 3rd frame) | 5.4 | 17.2 | 10.5 |
-| **Total / processing FPS** | **28.4 ms / 35 FPS** | 41.5 ms | **52.0 ms / 19 FPS** |
+| Stage | 1 face: mean ms/frame | 1 face: p95 | 2 faces: mean ms/frame | 2 faces: p95 |
+|---|---|---|---|---|
+| Detection (MediaPipe) | 3.0 | 4.1 | 3.9 | 6.1 |
+| Liveness (MobileNetV3-Small) | 9.8 | 15.1 | 22.0 | 34.4 |
+| Recognition (ResNet-18 triplet) | 13.2 | 20.9 | 37.1 | 85.0 |
+| Emotion (ResNet-18, every 3rd frame) | 3.8 | 15.4 | 10.7 | 56.0 |
+| **Total / processing FPS** | **29.9 ms / 33 FPS** | 50.4 ms | **73.7 ms / 14 FPS** | 160.0 ms |
 
-*Current numbers use a dummy liveness model (real liveness wrapper pending, #29); re-run once it is integrated. [TODO: also run on the demo laptop with the webcam: `python scripts/benchmark_pipeline.py --source 0`]*
+*Source: `results/tables/system_performance.csv` (14 Nov). Processing FPS = 1000 / mean total time per frame; camera capture and drawing are not included, and the webcam itself delivers at most 30 frames per second.*
 
-Recognition is the most expensive stage, because it runs on every live face in every frame. Running emotion only every third frame (`every_n_frames: 3`) cuts its average cost from about 17 ms to 5 ms per frame. The cached label is reused in between, which is invisible to the user because expressions change more slowly than 10 frames per second. With two faces the cost of recognition and emotion roughly doubles, but the system still runs at 19 FPS, above the 10 FPS target. We therefore did not need the further optimisation of computing embeddings only every few frames.
+Recognition is the most expensive stage, followed by liveness: both run on every face in every frame, liveness because it gates everything after it. Running emotion only every third frame (`every_n_frames: 3`) cuts its average cost to 3.8 ms per frame, although a frame on which it runs still costs about 15 ms more (the p95 column). The cached label is reused in between, which is invisible to the user because expressions change more slowly than 10 frames per second. With two faces the mean cost per frame grows about 2.5×, and the slowest frames (p95, 160 ms) are those where emotion runs for both faces at once. The mean still gives 14 FPS, above the 10 FPS target, so we did not need the further optimisation of computing embeddings only every few frames; running emotion for different faces on different frames would smooth out the remaining spikes.
 
 **System test.** [TODO: results of the 10 test cases in `docs/SYSTEM_TEST_PLAN.md` from the Milestone 2 review (Sun 15 Nov), e.g. "9/10 passed; TC0X failed because …"; TC09: FPS and RAM over 10 minutes.]
 
@@ -121,6 +121,6 @@ Recognition is the most expensive stage, because it runs on every live face in e
 
 ## 5. Conclusion & Future Work
 
-SmartAttend shows that a complete attendance system can be built from models a small team trains itself and still run in real time on a laptop CPU. The triplet-loss embedding reached an AUC of 0.9615 on the verification pairs [TODO: update if ArcFace wins, #23], the fine-tuned ResNet-18 reached 66.69 % accuracy on FER-2013, and the liveness model [TODO: ACER from #28]. The integrated pipeline runs at [TODO: final FPS] FPS with one face. Placing liveness before recognition, and requiring several consecutive live frames and a majority identity vote before logging, turns individually imperfect models into a check-in decision that is hard to fool with a single frame.
+SmartAttend shows that a complete attendance system can be built from models a small team trains itself and still run in real time on a laptop CPU. The triplet-loss embedding reached an AUC of 0.9615 on the verification pairs [TODO: update if ArcFace wins, #23], the fine-tuned ResNet-18 reached 66.69 % accuracy on FER-2013, and the liveness model (MobileNetV3-Small fine-tuned on a CelebA-Spoof subset and our own recordings) reached an ACER of 1.2 % on the team member held out from training (APCER 2.4 %, BPCER 0 %) and 16.2 % on the CelebA-Spoof test subset. The integrated pipeline runs at 33 FPS with one face and 14 FPS with two faces. Placing liveness before recognition, and requiring several consecutive live frames and a majority identity vote before logging, turns individually imperfect models into a check-in decision that is hard to fool with a single frame.
 
 The main limitations are the domain gap between the training datasets and our own webcam, and a small number of test subjects (Section 4.5). Future work: (1) collect webcam data from more people and lighting conditions to re-tune the recognition threshold; (2) defend against video-replay attacks with challenge-response liveness (blink or head turn); (3) move inference to a GPU or a quantised model to support several cameras.
