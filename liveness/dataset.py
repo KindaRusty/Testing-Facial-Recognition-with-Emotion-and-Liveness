@@ -12,9 +12,14 @@ Usage:
     python liveness/dataset.py                      # prints the default split
     python liveness/dataset.py --val-person hieu    # choose the val person
     python liveness/dataset.py --loo                # list all leave-one-out folds
+    python liveness/dataset.py --val-person NTK --export data/processed/spoof_split
+        # writes <export>/{train,val}/{live,spoof}/*.jpg, the layout liveness/train.py reads:
+        # python -m liveness.train --train-dirs data/processed/spoof_split/train
+        #     --val-dirs data/processed/spoof_split/val
 """
 import argparse
 import random
+import shutil
 from collections import defaultdict
 from pathlib import Path
 
@@ -22,6 +27,8 @@ from PIL import Image
 from torch.utils.data import Dataset
 
 LABELS = {"real": 1, "spoof": 0}
+# train.py uses torchvision ImageFolder with folders named "live" / "spoof"
+EXPORT_DIRS = {1: "live", 0: "spoof"}
 
 
 def collect_samples(roots):
@@ -74,6 +81,23 @@ class LivenessDataset(Dataset):
         return img, label
 
 
+def export_split(train, val, out, force=False):
+    """Copy the split to <out>/{train,val}/{live,spoof}/ for liveness/train.py."""
+    out = Path(out)
+    for split in ("train", "val"):
+        d = out / split
+        if d.exists() and any(d.rglob("*.jpg")):
+            if not force:
+                raise SystemExit(f"{d} already has images; pass --force to replace it")
+            shutil.rmtree(d)
+    for split, samples in (("train", train), ("val", val)):
+        for folder in EXPORT_DIRS.values():
+            (out / split / folder).mkdir(parents=True, exist_ok=True)
+        for path, label, _ in samples:
+            shutil.copy2(path, out / split / EXPORT_DIRS[label] / Path(path).name)
+    print(f"Exported -> {out}/train ({len(train)}) and {out}/val ({len(val)})")
+
+
 def summarize(name, samples):
     per_person = defaultdict(lambda: [0, 0])  # [spoof, real]
     for _, label, person in samples:
@@ -89,7 +113,12 @@ def main():
                     help="processed folders to merge (self-collected + public)")
     ap.add_argument("--val-person", nargs="*", default=None)
     ap.add_argument("--loo", action="store_true")
+    ap.add_argument("--export", default=None,
+                    help="write the split as <export>/{train,val}/{live,spoof} for train.py")
+    ap.add_argument("--force", action="store_true", help="replace an existing export")
     args = ap.parse_args()
+    if args.loo and args.export:
+        raise SystemExit("--export works with a single split, not --loo")
 
     samples = collect_samples(args.roots)
     if not samples:
@@ -104,6 +133,8 @@ def main():
         train, val = split_by_person(samples, val_persons=args.val_person)
         summarize("train", train)
         summarize("val", val)
+        if args.export:
+            export_split(train, val, args.export, force=args.force)
 
 
 if __name__ == "__main__":

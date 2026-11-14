@@ -30,9 +30,9 @@ recognition:          # Member 1 - embedding, face database, matching
 liveness:             # Member 2 - liveness detection
   backbone: mobilenetv3_small_100
   input_size: 112
-  weights: weights/liveness/mobilenetv3_best.pth
-  threshold: 0.50     # score >= threshold -> REAL
-  smooth_window: 10   # average the score over the last N frames
+  weights: weights/liveness/mobilenetv3_v2.pth   # CelebA-Spoof + self-collected; held-out NTK APCER 0.024, BPCER 0.000 (results/tables/liveness_eval.csv)
+  threshold: 0.50     # score = P(real) >= threshold -> REAL
+  smooth_window: 10   # average P(real) over the last N frames of the same tracked face (in the pipeline)
 
 emotion:              # Member 3 - emotion recognition
   backbone: resnet18   # mini_xception | resnet18 (test acc 66.69%, results/tables/emotion_results.csv)
