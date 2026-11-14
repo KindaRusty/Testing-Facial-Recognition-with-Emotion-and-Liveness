@@ -140,6 +140,53 @@ def test_timings_cover_every_stage(frame):
     assert all(ms >= 0 for ms in pipeline.timings.values())
 
 
+# --- Two faces in the frame (#52) ---
+
+
+def face_at(x, seed):
+    face = make_face(seed)
+    return DetectedFace(box=(x, 80, 120, 120), face=face.face, score=face.score)
+
+
+class LivenessByCrop:
+    """REAL for the crops in `real`, SPOOF for every other crop."""
+
+    def __init__(self, real):
+        self.real = [crop.tobytes() for crop in real]
+
+    def check(self, face):
+        is_real = face.tobytes() in self.real
+        return LivenessResult(is_real=is_real, score=0.9 if is_real else 0.1)
+
+
+def test_two_faces_get_their_own_track_identity_and_emotion(frame):
+    left, right = face_at(40, seed=1), face_at(400, seed=2)
+    gallery = InMemoryGallery("cosine", 0.45)
+    gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(left.face)])
+    emotion = CountingEmotion()
+    pipeline = build([left, right], gallery=gallery, emotion=emotion, every_n=3)
+
+    frames = [pipeline(i, frame) for i in range(4)]
+    assert all(len(results) == 2 for results in frames)
+    first, last = frames[0], frames[-1]
+    assert first[0].track_id != first[1].track_id
+    assert [r.track_id for r in last] == [r.track_id for r in first]  # tracks are stable across frames
+    assert (first[0].status, first[0].employee_id) == ("known", "EMP001")
+    assert first[1].status == "unknown"
+    assert all(r.emotion is not None for results in frames for r in results)
+    assert emotion.calls == 4  # frames 0 and 3, for each of the two faces
+
+
+def test_spoof_next_to_a_real_face_only_stops_the_spoof(frame):
+    real, spoof = face_at(40, seed=1), face_at(400, seed=2)
+    embedder = CountingEmbedder()
+    pipeline = build([real, spoof], liveness=LivenessByCrop([real.face]), embedder=embedder)
+    first, second = pipeline(0, frame)
+    assert first.status == "unknown" and first.emotion is not None
+    assert second.status == "spoof" and second.name is None and second.emotion is None
+    assert embedder.calls == 1  # only the real face was embedded
+
+
 # --- Recognition tuning (group A): per-sample gallery, margin, quality gate, smoothed label ---
 
 
@@ -254,3 +301,35 @@ def test_debug_csv_logs_one_row_per_face(frame, tmp_path):
     rows = path.read_text(encoding="utf-8").splitlines()
     assert rows[0] == "time,track_id,best_id,best_score,second_score,det_score,sharpness,shown_id"
     assert len(rows) == 4 and rows[1].split(",")[2] == "EMP001" and rows[1].endswith(",EMP001")
+
+
+class ScriptedLiveness:
+    """Returns the given P(real) scores in order, one per check() call."""
+
+    threshold = 0.5
+
+    def __init__(self, scores):
+        self.scores = list(scores)
+
+    def check(self, face):
+        s = self.scores.pop(0)
+        return LivenessResult(is_real=s >= self.threshold, score=s)
+
+
+def test_liveness_score_is_smoothed_per_track(frame):
+    # one bad frame (0.2) among good ones stays REAL with a 3-frame window ...
+    pipeline = Pipeline(FakeDetector([make_face()]), ScriptedLiveness([0.9, 0.9, 0.2, 0.9]), CountingEmbedder(),
+                        CountingEmotion(), InMemoryGallery("cosine", 0.45), liveness_smooth_window=3)
+    shown = [pipeline(i, frame)[0].liveness for i in range(4)]
+    assert all(live.is_real for live in shown)
+    assert shown[2].score == pytest.approx((0.9 + 0.9 + 0.2) / 3)
+    # ... while a run of spoof frames turns it SPOOF
+    pipeline = Pipeline(FakeDetector([make_face()]), ScriptedLiveness([0.9, 0.1, 0.1, 0.1]), CountingEmbedder(),
+                        CountingEmotion(), InMemoryGallery("cosine", 0.45), liveness_smooth_window=3)
+    assert [pipeline(i, frame)[0].status for i in range(4)][-1] == "spoof"
+
+
+def test_liveness_window_1_keeps_the_raw_result(frame):
+    pipeline = build([make_face()], liveness=ScriptedLiveness([0.3]))
+    [result] = pipeline(0, frame)
+    assert result.status == "spoof" and result.liveness.score == pytest.approx(0.3)

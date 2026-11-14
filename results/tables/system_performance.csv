@@ -1,0 +1,11 @@
+date,source,frames,frames_with_face,max_faces,stage,mean_ms,median_ms,p95_ms,fps,dummy_modules,cpu,note
+2026-11-10T14:38:59,2026-10-31 11-24-50.mp4,300,300,1,detection,3.82,3.78,4.63,,Liveness,"Intel64 Family 6 Model 151 Stepping 2, GenuineIntel","video benchmark, liveness still dummy"
+2026-11-10T14:38:59,2026-10-31 11-24-50.mp4,300,300,1,liveness,0.0,0.0,0.01,,Liveness,"Intel64 Family 6 Model 151 Stepping 2, GenuineIntel","video benchmark, liveness still dummy"
+2026-11-10T14:38:59,2026-10-31 11-24-50.mp4,300,300,1,recognition,19.12,18.76,21.73,,Liveness,"Intel64 Family 6 Model 151 Stepping 2, GenuineIntel","video benchmark, liveness still dummy"
+2026-11-10T14:38:59,2026-10-31 11-24-50.mp4,300,300,1,emotion,5.36,0.0,17.18,,Liveness,"Intel64 Family 6 Model 151 Stepping 2, GenuineIntel","video benchmark, liveness still dummy"
+2026-11-10T14:38:59,2026-10-31 11-24-50.mp4,300,300,1,total,28.41,23.8,41.49,35.2,Liveness,"Intel64 Family 6 Model 151 Stepping 2, GenuineIntel","video benchmark, liveness still dummy"
+2026-11-10T14:40:06,2026-10-31 11-24-50.mp4 (x2 tiled),300,300,2,detection,3.95,3.89,4.92,,Liveness,"Intel64 Family 6 Model 151 Stepping 2, GenuineIntel","video benchmark, liveness still dummy"
+2026-11-10T14:40:06,2026-10-31 11-24-50.mp4 (x2 tiled),300,300,2,liveness,0.01,0.01,0.01,,Liveness,"Intel64 Family 6 Model 151 Stepping 2, GenuineIntel","video benchmark, liveness still dummy"
+2026-11-10T14:40:06,2026-10-31 11-24-50.mp4 (x2 tiled),300,300,2,recognition,37.38,36.99,41.44,,Liveness,"Intel64 Family 6 Model 151 Stepping 2, GenuineIntel","video benchmark, liveness still dummy"
+2026-11-10T14:40:06,2026-10-31 11-24-50.mp4 (x2 tiled),300,300,2,emotion,10.53,0.0,32.95,,Liveness,"Intel64 Family 6 Model 151 Stepping 2, GenuineIntel","video benchmark, liveness still dummy"
+2026-11-10T14:40:06,2026-10-31 11-24-50.mp4 (x2 tiled),300,300,2,total,52.03,42.61,75.4,19.2,Liveness,"Intel64 Family 6 Model 151 Stepping 2, GenuineIntel","video benchmark, liveness still dummy"
