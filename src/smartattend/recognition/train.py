@@ -79,6 +79,8 @@ def parse_args(cfg: dict) -> argparse.Namespace:
     p.add_argument("--backbone", default=rec["backbone"])
     p.add_argument("--emb-dim", type=int, default=rec["embedding_dim"])
     p.add_argument("--remove-maxpool", action="store_true", help="drop the ResNet stem maxpool (useful for 64x64)")
+    p.add_argument("--mask-prob", type=float, default=0.0,
+                   help="fine-tuning: probability of drawing a synthetic face mask on a training image (0 = off)")
     p.add_argument("--no-pretrained", action="store_true", help="skip downloading ImageNet weights")
     p.add_argument("--init-weights", default=None, help="load embedder weights (e.g. softmax_best.pth) before training")
     p.add_argument("--workers", type=int, default=4, help="use 0 on Windows for quick tests")
@@ -154,6 +156,7 @@ def main() -> None:
     triplet = args.loss == "triplet"
     arcface = args.loss == "arcface"
     seed_everything(args.seed)
+    augmentation = "flip+crop+jitter" + (f"+mask{args.mask_prob:g}" if args.mask_prob else "")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_amp = device.type == "cuda"
@@ -161,7 +164,7 @@ def main() -> None:
         torch.backends.cudnn.benchmark = True
 
     # ---- data ------------------------------------------------------------
-    train_base = make_classification_dataset(args.data_root, "train", build_train_transform(args.input_size))
+    train_base = make_classification_dataset(args.data_root, "train", build_train_transform(args.input_size, args.mask_prob))
     val_base = make_classification_dataset(args.data_root, "val", build_eval_transform(args.input_size))
     test_base = make_classification_dataset(args.data_root, "test", build_eval_transform(args.input_size))
     check_same_classes(train_base, val_base)
@@ -377,7 +380,7 @@ def main() -> None:
                 "backbone": args.backbone, "emb_dim": args.emb_dim, "input_size": args.input_size,
                 "remove_maxpool": args.remove_maxpool,
                 "run_name": run, "lr": args.lr, "batch_size": args.batch_size, "epochs": args.epochs,
-                "augmentation": "flip+crop+jitter", "seed": args.seed, "best_epoch": epoch + 1,
+                "augmentation": augmentation, "seed": args.seed, "best_epoch": epoch + 1,
             }
             if triplet:
                 meta.update({
@@ -447,7 +450,7 @@ def main() -> None:
                  else f"arcface_s{args.arc_scale:g}_m{args.arc_margin:g}" if arcface else "ce"),
         "lr": args.lr,
         "batch_size": args.batch_size, "epochs": args.epochs, "optimizer": "adam" if triplet else "sgd",
-        "augmentation": "flip+crop+jitter", "metric_name": "dev_auc_cosine" if (triplet or arcface) else "val_acc",
+        "augmentation": augmentation, "metric_name": "dev_auc_cosine" if (triplet or arcface) else "val_acc",
         "metric_value": round(best_acc, 4),
         "weights_file": best_path.name,
         "notes": notes,

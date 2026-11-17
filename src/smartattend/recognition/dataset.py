@@ -25,6 +25,8 @@ from torch.utils.data import Dataset, Sampler
 from torchvision import transforms as T
 from torchvision.datasets import ImageFolder
 
+from smartattend.recognition.masks import RandomMask
+
 # The backbone is initialised from ImageNet, so inputs use ImageNet statistics.
 # inference.py MUST use build_eval_transform() so training and runtime match.
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
@@ -38,10 +40,15 @@ def seed_everything(seed: int = 42) -> None:
     torch.cuda.manual_seed_all(seed)
 
 
-def build_train_transform(input_size: int) -> T.Compose:
-    """Light augmentation. No vertical flip (faces are never upside down)."""
+def build_train_transform(input_size: int, mask_prob: float = 0.0) -> T.Compose:
+    """Light augmentation. No vertical flip (faces are never upside down).
+
+    mask_prob > 0 draws a synthetic face mask first (masked-face fine-tuning, issue #16 A).
+    """
+    mask = [RandomMask(mask_prob)] if mask_prob > 0 else []
     return T.Compose(
-        [
+        mask
+        + [
             T.RandomResizedCrop(input_size, scale=(0.85, 1.0), ratio=(0.95, 1.05)),
             T.RandomHorizontalFlip(),
             T.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.1),
