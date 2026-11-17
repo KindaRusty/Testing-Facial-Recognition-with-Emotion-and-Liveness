@@ -97,7 +97,7 @@ Mỗi ca kiểm thử được đánh giá theo một trong ba trạng thái:
   - Nhãn hiển thị trên khung: `Nguyễn Thành Kiên | REAL | <Cảm xúc>`.
   - Thanh trạng thái hiển thị thông báo điểm danh thành công: `✅ Checked in at HH:MM`.
   - Danh sách "Today" cập nhật thêm một dòng `HH:MM Nguyễn Thành Kiên`.
-  - Bảng `attendance` trong SQLite ghi nhận đúng 1 bản ghi gồm: `employee_id="EMP001"`, `timestamp`, `match_score >= 0.28`, `liveness_score >= 0.50`, `emotion`.
+  - Bảng `attendance` trong SQLite ghi nhận đúng 1 bản ghi gồm: `employee_id="EMP001"`, `timestamp`, `match_score >= recognition.threshold`, `liveness_score >= 0.50`, `emotion`.
 
 ---
 

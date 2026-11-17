@@ -64,7 +64,7 @@ A model loader (`app/models_loader.py`) picks the real model for each module who
 
 Recognition is a verification problem, so an identity is accepted only when three conditions hold:
 
-1. **Similarity threshold.** The cosine score is at least the threshold. The threshold is 0.372, the operating point at FPR = 1 % on `verification_pairs_val` for the chosen model (triplet_v2, AUC 0.9615). [TODO: final value after the webcam threshold test, #22]
+1. **Similarity threshold.** The cosine score is at least the threshold. The threshold is 0.3611, the operating point at FPR = 1 % on `verification_pairs_val` for the chosen model (triplet_v4, AUC 0.9648). [TODO: final value after the webcam threshold test, #22]
 2. **Per-sample matching.** Each employee keeps all 8 registration embeddings, not only their mean. The person's score is the mean of their two best samples (`top_k: 2`), which tolerates small head turns.
 3. **Margin and quality.** The best person must beat the second-best by at least 0.05 (`min_margin`). Crops with a low detector score (< 0.7) or a blurry crop (Laplacian variance ≤ 40) are shown as "Face unclear" instead of being guessed.
 

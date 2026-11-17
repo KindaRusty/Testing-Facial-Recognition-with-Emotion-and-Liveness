@@ -10,9 +10,9 @@ result files can be merged into one folder before analysing:
 Only embeddings are saved, never face images (same privacy rule as face_db.py).
 
 Examples (run from the repository root):
-    python scripts/webcam_threshold_test.py enroll   --code hung --weights weights/triplet_v2_best.pth
-    python scripts/webcam_threshold_test.py attempts --code hung --weights weights/triplet_v2_best.pth
-    python scripts/webcam_threshold_test.py analyze  --threshold 0.372
+    python scripts/webcam_threshold_test.py enroll   --code hung --weights weights/recognition/triplet_v4_best.pth
+    python scripts/webcam_threshold_test.py attempts --code hung --weights weights/recognition/triplet_v4_best.pth
+    python scripts/webcam_threshold_test.py analyze  --threshold 0.3611
 
 How the three rates are measured
     correct match   : best template is the right person AND score >= threshold
@@ -279,6 +279,8 @@ def cmd_analyze(args) -> None:
 
 # ---------------------------------------------------------------------- #
 def main() -> None:
+    from smartattend.common.config import load_config
+
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -302,7 +304,13 @@ def main() -> None:
 
     z = sub.add_parser("analyze", help="merge everyone and sweep the threshold")
     common(z, False)
-    z.add_argument("--threshold", type=float, default=0.372, help="dataset threshold to compare against")
+    default_threshold = load_config()["recognition"]["threshold"]
+    z.add_argument(
+        "--threshold",
+        type=float,
+        default=default_threshold,
+        help=f"dataset threshold to compare against (default: {default_threshold} from config.yaml)",
+    )
     z.add_argument("--max-far", type=float, default=0.01, help="allowed wrong + unknown-accepted rate")
     z.set_defaults(func=cmd_analyze)
 
