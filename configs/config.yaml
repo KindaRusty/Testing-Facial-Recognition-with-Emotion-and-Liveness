@@ -21,7 +21,8 @@ recognition:          # Member 1 - embedding, face database, matching
                       # the 64x64 detector crop is resized to this inside inference
   weights: weights/recognition/triplet_v2_best.pth
   metric: cosine      # cosine | euclidean
-  threshold: 0.372    # cosine at FPR=1% for triplet_v2 on verification_pairs_val (thr_fpr1 0.37187); provisional until the webcam test (#22)  top_k: 2            # person score = mean of their 2 best registration samples (1 = nearest sample)
+  threshold: 0.372    # cosine at FPR=1% for triplet_v2 on verification_pairs_val (thr_fpr1 0.37187); provisional until the webcam test (#22)  
+  top_k: 2            # person score = mean of their 2 best registration samples (1 = nearest sample)
   min_margin: 0.05    # best person must beat the 2nd-best person by this much, else Unknown
   min_det_score: 0.7  # recognition quality gate: lower detector score -> "Face unclear", not a guess
   min_sharpness: 40   # ... or Laplacian variance of the crop <= this (registration uses the stricter 80)
