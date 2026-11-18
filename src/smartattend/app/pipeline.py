@@ -90,6 +90,7 @@ class Pipeline:
         debug_csv: str | Path | None = None,
         emotion_log_seconds: float = 10.0,
         liveness_smooth_window: int = 1,
+        adaptive_template: bool = False,
     ):
         self.detector = detector
         self.liveness = liveness
@@ -115,6 +116,8 @@ class Pipeline:
         # kept here, per track, because one checker sees every face in the frame. 1 = off
         self.liveness_smooth_window = max(1, int(liveness_smooth_window))
         self._live_scores: dict[int, deque[float]] = {}
+        # #16 B: recognition.adaptive_template - identified REAL faces refine that person's template
+        self.adaptive_template = bool(adaptive_template)
 
     def _smoothed_liveness(self, track_id: int, live: LivenessResult) -> LivenessResult:
         if self.liveness_smooth_window <= 1:
@@ -183,6 +186,8 @@ class Pipeline:
             )
             if self.attendance is not None:
                 self._decide_attendance(result, now)
+            if self.adaptive_template and not unclear and result.employee_id is not None:
+                self.gallery.adapt(result.employee_id, embedding)  # #16 B: only REAL faces reach this line
             self._log_emotion(result, now)
             if self._csv is not None:
                 self._csv.write(now, result, ranked, sharpness)
@@ -272,6 +277,7 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
         debug_csv=resolve(app["debug_scores_csv"]) if app["debug_scores_csv"] else None,
         emotion_log_seconds=float(app["emotion_log_seconds"]),
         liveness_smooth_window=int(cfg["liveness"].get("smooth_window", 1)),
+        adaptive_template=bool(rec.get("adaptive_template", False)),
     )
     pipeline.warnings = models.warnings
     return pipeline

@@ -1,15 +1,15 @@
-"""Evaluate the adaptive template (issue #16, scenario B).
+"""Evaluate the adaptive template (issue #16, scenario B) on the app's own InMemoryGallery.
 
-Mean match score of probe embeddings (hat, glasses, lighting) before vs after up to
-20 adaptive updates, using only the FaceDatabase API. Embeddings are plain arrays
-(N, 512) produced by TorchFaceEmbedder, so this script needs no model or camera.
+Mean match score of probe embeddings (hat, glasses, lighting) before vs after up to 20 adaptive
+updates. Embeddings are plain arrays (N, 512) from TorchFaceEmbedder, so no model or camera is needed.
+SPOOF faces never reach gallery.adapt(): the pipeline stops them at the liveness step.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-from smartattend.recognition.face_db import FaceDatabase
+from smartattend.app.gallery import InMemoryGallery
 
 
 def evaluate_adaptive(
@@ -18,17 +18,19 @@ def evaluate_adaptive(
     probes: list[np.ndarray],
     threshold: float,
     metric: str = "cosine",
+    top_k: int = 2,
+    min_margin: float = 0.05,
     n_updates: int = 20,
 ) -> dict:
-    """enroll: enrolment samples; updates: login embeddings offered one by one (all REAL);
-    probes: held-out embeddings of the same person under appearance changes."""
-    db = FaceDatabase(":memory:", metric=metric, threshold=threshold)
-    db.enroll("E1", "eval", enroll)
+    """enroll: registration samples; updates: login embeddings offered one by one (all REAL);
+    probes: held-out embeddings of the same person under appearance changes.
+    Use the recognition settings from config.yaml for threshold / metric / top_k / min_margin."""
+    gallery = InMemoryGallery(metric, threshold, top_k, min_margin)
+    gallery.enroll("E1", "eval", enroll)
 
-    before = float(np.mean([db.identify(p)[1] for p in probes]))
-    applied = sum(db.update_template("E1", u, is_real=True) for u in updates[:n_updates])
-    after = float(np.mean([db.identify(p)[1] for p in probes]))
-    db.close()
+    before = float(np.mean([gallery.score_of("E1", p) for p in probes]))
+    applied = sum(gallery.adapt("E1", u) for u in updates[:n_updates])
+    after = float(np.mean([gallery.score_of("E1", p) for p in probes]))
     return {
         "mean_before": before,
         "mean_after": after,
@@ -36,14 +38,3 @@ def evaluate_adaptive(
         "updates_applied": applied,
         "updates_offered": min(n_updates, len(updates)),
     }
-
-
-def spoof_test(enroll: list[np.ndarray], spoofs: list[np.ndarray], threshold: float) -> bool:
-    """A non-REAL sample must never change the template."""
-    db = FaceDatabase(":memory:", threshold=threshold)
-    db.enroll("E1", "eval", enroll)
-    before = db._templates.copy()
-    updated = any(db.update_template("E1", s, is_real=False) for s in spoofs)
-    unchanged = np.array_equal(before, db._templates)
-    db.close()
-    return (not updated) and unchanged
