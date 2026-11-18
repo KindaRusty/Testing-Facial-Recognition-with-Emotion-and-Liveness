@@ -45,6 +45,8 @@ def build_train_transform(input_size: int, mask_prob: float = 0.0) -> T.Compose:
 
     mask_prob > 0 draws a synthetic face mask first (masked-face fine-tuning, issue #16 A).
     """
+    if not 0.0 <= mask_prob <= 1.0:
+        raise ValueError(f"mask_prob must be between 0 and 1, got {mask_prob}")
     mask = [RandomMask(mask_prob)] if mask_prob > 0 else []
     return T.Compose(
         mask

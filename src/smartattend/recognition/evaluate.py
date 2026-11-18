@@ -84,8 +84,8 @@ def load_embedder(weights: Path, device: torch.device, cfg_rec: dict, remove_max
 
 
 @torch.no_grad()
-def embed_images(model, paths, input_size: int, device, batch_size: int, workers: int) -> np.ndarray:
-    ds = ImageListDataset(paths, build_eval_transform(input_size))
+def embed_images(model, paths, input_size: int, device, batch_size: int, workers: int, transform=None) -> np.ndarray:
+    ds = ImageListDataset(paths, transform or build_eval_transform(input_size))
     loader = DataLoader(
         ds, batch_size=batch_size, shuffle=False, num_workers=workers, pin_memory=device.type == "cuda"
     )
@@ -103,6 +103,25 @@ def score_views(emb_a: np.ndarray, emb_b: np.ndarray) -> dict[str, np.ndarray]:
         "cosine": similarity_score(emb_a, emb_b, "cosine"),
         "euclidean": similarity_score(l2_normalize(emb_a), l2_normalize(emb_b), "euclidean"),
         "euclidean_raw": similarity_score(emb_a, emb_b, "euclidean"),
+    }
+
+
+def mask_condition_scores(
+    clean: np.ndarray,
+    masked: np.ndarray,
+    idx_a: np.ndarray,
+    idx_b: np.ndarray,
+) -> dict[str, np.ndarray]:
+    """Cosine scores for clean, one-masked (both orientations), and both-masked pairs."""
+    return {
+        "no_mask": similarity_score(clean[idx_a], clean[idx_b], "cosine"),
+        "one_masked": np.concatenate(
+            (
+                similarity_score(masked[idx_a], clean[idx_b], "cosine"),
+                similarity_score(clean[idx_a], masked[idx_b], "cosine"),
+            )
+        ),
+        "both_masked": similarity_score(masked[idx_a], masked[idx_b], "cosine"),
     }
 
 

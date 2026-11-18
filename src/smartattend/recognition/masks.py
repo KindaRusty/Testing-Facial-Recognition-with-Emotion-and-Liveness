@@ -32,6 +32,8 @@ MASK_COLORS = (
 
 def apply_mask(img: Image.Image, rng: random.Random | None = None, jitter: float = 0.03) -> Image.Image:
     """Return a copy of img with a synthetic mask over the lower face."""
+    if not isinstance(img, Image.Image):
+        raise TypeError(f"img must be a PIL image, got {type(img).__name__}")
     rng = rng or random
     img = img.convert("RGB")
     w, h = img.size
@@ -53,9 +55,13 @@ class RandomMask:
     """
 
     def __init__(self, p: float = 0.5):
+        if not 0.0 <= p <= 1.0:
+            raise ValueError(f"p must be between 0 and 1, got {p}")
         self.p = p
 
     def __call__(self, img: Image.Image) -> Image.Image:
+        if not isinstance(img, Image.Image):
+            raise TypeError(f"img must be a PIL image, got {type(img).__name__}")
         return apply_mask(img) if random.random() < self.p else img
 
     def __repr__(self) -> str:

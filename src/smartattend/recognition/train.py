@@ -12,6 +12,12 @@ Usage (repo root, `pip install -e .` already done):
     python scripts/make_dev_pairs.py
     python -m smartattend.recognition.train --loss triplet --dev-pairs data/processed/dev_pairs_val.txt
 
+    # masked-face fine-tuning from the selected Triplet v4 checkpoint
+    python -m smartattend.recognition.train --loss triplet --run-name triplet_v4_masked \
+        --init-weights weights/recognition/triplet_v4_best.pth --mask-prob 0.5 \
+        --lr 1e-3 --margin 0.2 --epochs 5 --remove-maxpool \
+        --dev-pairs data/processed/dev_pairs_val.txt
+
     # ArcFace from the softmax weights, margin ramped 0 -> 0.5 over the first epochs
     python -m smartattend.recognition.train --loss arcface --init-weights softmax_best.pth \
         --lr 0.02 --label-smoothing 0 --arc-warmup-epochs 3 --dev-pairs data/processed/dev_pairs_val.txt
@@ -54,7 +60,8 @@ from smartattend.recognition.dataset import (
     read_pairs,
     seed_everything,
 )
-from smartattend.recognition.evaluate import embed_images
+from smartattend.recognition.evaluate import embed_images, mask_condition_scores
+from smartattend.recognition.evaluate_masked import MaskedEvalTransform
 from smartattend.recognition.experiments import append_experiment
 from smartattend.recognition.losses import BatchHardTripletLoss
 from smartattend.recognition.models import ArcFaceClassifier, EmbeddingNet, SoftmaxClassifier, count_parameters
@@ -122,14 +129,31 @@ def targets_of(ds, base) -> list[int]:
 
 
 @torch.no_grad()
-def dev_auc(model, pair_data, input_size, device, batch_size, workers) -> float:
-    """Cosine AUC on held-out dev pairs, used only to select the best epoch."""
+def dev_auc(model, pair_data, input_size, device, batch_size, workers, mask_seed=None) -> float:
+    """Cosine AUC on held-out dev pairs, used only to select the best epoch.
+
+    With mask_seed set (masked fine-tuning) the score is the mean AUC over no / one / both
+    masked pairs, so the best epoch is not simply the one that kept the clean AUC highest.
+    """
     unique, idx_a, idx_b, labels = pair_data
     model.eval()
-    embeddings = embed_images(model, unique, input_size, device, batch_size, workers)
-    embeddings = embeddings / (np.linalg.norm(embeddings, axis=1, keepdims=True) + 1e-10)
-    scores = np.sum(embeddings[idx_a] * embeddings[idx_b], axis=1)
-    return float(roc_auc_score(labels, scores))
+
+    def unit(e):
+        return e / (np.linalg.norm(e, axis=1, keepdims=True) + 1e-10)
+
+    clean = unit(embed_images(model, unique, input_size, device, batch_size, workers))
+    if mask_seed is None:
+        return float(roc_auc_score(labels, np.sum(clean[idx_a] * clean[idx_b], axis=1)))
+    masked = unit(
+        embed_images(model, unique, input_size, device, batch_size, workers,
+                     transform=MaskedEvalTransform(input_size, mask_seed))
+    )
+    s = mask_condition_scores(clean, masked, idx_a, idx_b)
+    return float(np.mean([
+        roc_auc_score(labels, s["no_mask"]),
+        roc_auc_score(np.tile(labels, 2), s["one_masked"]),
+        roc_auc_score(labels, s["both_masked"]),
+    ]))
 
 
 @torch.no_grad()
@@ -157,6 +181,7 @@ def main() -> None:
     arcface = args.loss == "arcface"
     seed_everything(args.seed)
     augmentation = "flip+crop+jitter" + (f"+mask{args.mask_prob:g}" if args.mask_prob else "")
+    dev_mask_seed = 7 if args.mask_prob > 0 else None  # masked dev score, see dev_auc()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_amp = device.type == "cuda"
@@ -209,11 +234,11 @@ def main() -> None:
     embedder = EmbeddingNet(
         backbone=args.backbone,
         emb_dim=args.emb_dim,
-        pretrained=not args.no_pretrained,
+        pretrained=not args.no_pretrained and not args.init_weights,
         remove_maxpool=args.remove_maxpool,
     )
     if args.init_weights:
-        embedder.load_state_dict(torch.load(args.init_weights, map_location="cpu"))
+        embedder.load_state_dict(torch.load(args.init_weights, map_location="cpu", weights_only=True))
         log.info("Loaded embedder weights from %s", args.init_weights)
 
     if triplet:
@@ -337,7 +362,7 @@ def main() -> None:
         lr_now = optimizer.param_groups[0]["lr"]
         secs = time.time() - t0
         if triplet:
-            score = dev_auc(model, pair_data, args.input_size, device, 256, args.workers)
+            score = dev_auc(model, pair_data, args.input_size, device, 256, args.workers, dev_mask_seed)
             n = max(seen, 1)
             log.info(
                 "epoch %d/%d  loss %.4f  d_ap %.3f  d_an %.3f  violating %.3f  dev_auc %.4f  lr %.6f  %.0fs",
@@ -349,7 +374,7 @@ def main() -> None:
                 f"{viol_sum / n:.4f}", f"{score:.5f}", f"{lr_now:.6f}", f"{secs:.0f}",
             ]
         elif arcface:
-            score = dev_auc(embedder_of(model), pair_data, args.input_size, device, 256, args.workers)
+            score = dev_auc(embedder_of(model), pair_data, args.input_size, device, 256, args.workers, dev_mask_seed)
             log.info(
                 "epoch %d/%d  loss %.4f  train_acc %.4f  dev_auc %.4f  m %.3f  lr %.5f  %.0fs",
                 epoch + 1, args.epochs, loss_sum / max(seen, 1), correct / max(seen, 1),
@@ -386,6 +411,7 @@ def main() -> None:
                 meta.update({
                     "loss": f"triplet_m{args.margin}", "optimizer": "adam", "margin": args.margin,
                     "p": sampler.p, "k": args.k, "dev_auc": round(score, 5),
+                    "init_weights": args.init_weights,
                 })
             elif arcface:
                 meta.update({
@@ -434,7 +460,9 @@ def main() -> None:
         f"warmup_epochs={args.warmup_epochs}; seed={args.seed}; "
     )
     if triplet:
-        notes += f"P={sampler.p}; K={args.k}; margin={args.margin}; best chosen on dev pairs"
+        notes += f"P={sampler.p}; K={args.k}; margin={args.margin}; best chosen on dev pairs" + (
+            "; dev score = mean AUC of no/one/both-masked pairs" if args.mask_prob else ""
+        )
     elif arcface:
         notes += (
             f"s={args.arc_scale:g}; m={args.arc_margin:g}; arc_warmup_epochs={args.arc_warmup_epochs:g}; "
