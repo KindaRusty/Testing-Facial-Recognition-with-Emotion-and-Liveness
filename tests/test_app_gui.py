@@ -12,10 +12,11 @@ from PyQt5.QtWidgets import QApplication  # noqa: E402
 
 from smartattend.app import video_thread  # noqa: E402
 from smartattend.app.main_window import BUTTON_NAMES, MainWindow  # noqa: E402
+from smartattend.app.overlay import BADGE_STYLES, load_emotion_icons  # noqa: E402
 from smartattend.app.pipeline import UNKNOWN, FaceResult  # noqa: E402
 from smartattend.common.config import load_config  # noqa: E402
 from smartattend.common.dummy import DummyEmotion  # noqa: E402
-from smartattend.common.interfaces import LivenessResult  # noqa: E402
+from smartattend.common.interfaces import EMOTION_LABELS, EmotionResult, LivenessResult  # noqa: E402
 
 
 class FakeCapture:
@@ -115,8 +116,8 @@ def test_main_window_draws_pipeline_results(app):
     )
     window.on_frame(image, [unknown], 10.0)
     assert window.name_label.text() == UNKNOWN
-    assert window.liveness_label.text() == "Liveness: REAL (0.99)"
-    assert window.emotion_label.text() == "Emotion: neutral (1.00)"
+    assert window.liveness_label.text() == "REAL (0.99)"
+    assert window.emotion_label.text() == "Neutral (1.00)"
     assert window.banner.isHidden()  # banner waits for unknown_banner_seconds (tests/test_registration.py)
     edge = image.pixelColor(100, 160)  # left edge of the box is drawn in the "unknown" colour
     assert (edge.red(), edge.green(), edge.blue()) == (255, 193, 7)
@@ -135,7 +136,7 @@ def test_main_window_shows_checkin_and_today_list(app):
     from datetime import datetime
 
     from smartattend.app.attendance_db import AttendanceDB
-    from smartattend.app.pipeline import InMemoryGallery
+    from smartattend.app.gallery import InMemoryGallery
     from smartattend.common.dummy import DummyEmbedder
 
     class FakePipeline:
@@ -179,3 +180,84 @@ def test_main_window_shows_model_loader_warnings(app):
     window.close()
 
     assert MainWindow(load_config()).model_warning.isHidden()  # no warnings, no bar
+
+
+# ---- Side panel (issue #50) ------------------------------------------------------------------
+
+def test_every_emotion_has_an_icon(app):
+    icons = load_emotion_icons(size=36)
+    assert set(icons) == set(EMOTION_LABELS)  # assets/emotions/<label>.png for all 7 labels
+    assert all((icon.width(), icon.height()) == (36, 36) for icon in icons.values())
+
+
+def test_side_panel_badge_and_emotion_icon_follow_the_face(app):
+    window = MainWindow(load_config())
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    probs = np.full(len(EMOTION_LABELS), 0.05, dtype=np.float32)
+    probs[EMOTION_LABELS.index("happy")] = 0.70
+    happy = EmotionResult("happy", probs)
+    known = FaceResult(
+        box=(100, 100, 120, 120), det_score=0.95, liveness=LivenessResult(True, 0.96), name="John Smith",
+        employee_id="EMP001", match_score=0.87, emotion=happy, track_id=1,
+    )
+
+    window.on_frame(video_thread.bgr_to_qimage(frame), [known], 10.0)
+    assert window.name_label.text() == "John Smith"
+    assert window.id_label.text() == "ID: EMP001  (0.87)"
+    assert window.liveness_label.text() == "REAL (0.96)"
+    assert window.liveness_label.styleSheet() == BADGE_STYLES["real"]
+    assert window.emotion_label.text() == "Happy (0.70)"
+    icon = window.emotion_icon.pixmap()
+    assert icon is not None and not icon.isNull()
+    assert icon.toImage() == window.emotion_icons["happy"].toImage()
+
+    spoof = FaceResult(box=(100, 100, 120, 120), det_score=0.95, liveness=LivenessResult(False, 0.12))
+    window.on_frame(video_thread.bgr_to_qimage(frame), [spoof], 10.0)
+    assert window.liveness_label.text() == "SPOOF (0.12)"
+    assert window.liveness_label.styleSheet() == BADGE_STYLES["spoof"]
+    assert window.emotion_label.text() == "Emotion: --"  # SPOOF stops before emotion
+    assert window.emotion_icon.pixmap() is None or window.emotion_icon.pixmap().isNull()
+
+    window.on_frame(video_thread.bgr_to_qimage(frame), [], 10.0)
+    assert window.liveness_label.text() == "Liveness: --"
+    assert window.liveness_label.styleSheet() == BADGE_STYLES["none"]
+    window.close()
+
+
+def test_box_colours_known_unknown_spoof(app):
+    """Green = employee + REAL, yellow = unknown, red = SPOOF (left edge of each box)."""
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    image = video_thread.bgr_to_qimage(frame)
+    faces = [
+        FaceResult(box=(20, 100, 100, 100), det_score=0.9, liveness=LivenessResult(True, 0.9), name="A",
+                   employee_id="EMP001", match_score=0.8),
+        FaceResult(box=(240, 100, 100, 100), det_score=0.9, liveness=LivenessResult(True, 0.9), name=UNKNOWN),
+        FaceResult(box=(460, 100, 100, 100), det_score=0.9, liveness=LivenessResult(False, 0.1)),
+    ]
+    window = MainWindow(load_config())
+    window.on_frame(image, faces, 10.0)
+    colours = [image.pixelColor(x, 150) for x in (20, 240, 460)]
+    assert [(c.red(), c.green(), c.blue()) for c in colours] == [(76, 175, 80), (255, 193, 7), (244, 67, 54)]
+    window.close()
+
+
+def test_caption_bar_fits_a_long_name_and_emotion(app):
+    from PyQt5.QtGui import QPainter
+
+    from smartattend.app.overlay import CAPTION_HEIGHT, CAPTION_PADDING, caption, draw_faces
+
+    frame = np.zeros((480, 1000, 3), dtype=np.uint8)
+    image = video_thread.bgr_to_qimage(frame)
+    probs = np.eye(len(EMOTION_LABELS), dtype=np.float32)[EMOTION_LABELS.index("surprise")]
+    face = FaceResult(box=(20, 100, 100, 100), det_score=0.9, liveness=LivenessResult(True, 0.9),
+                      name="Alexandra Montgomery", employee_id="EMP042", match_score=0.8,
+                      emotion=EmotionResult("surprise", probs))
+    painter = QPainter(image)
+    text_width = painter.fontMetrics().horizontalAdvance(caption(face))
+    painter.end()
+    assert text_width > 160  # wider than the old fixed bar
+
+    draw_faces(image, [face])
+    right_end = 20 + text_width + 2 * CAPTION_PADDING - 2
+    colour = image.pixelColor(right_end, 100 - CAPTION_HEIGHT // 2)
+    assert (colour.red(), colour.green(), colour.blue()) == (76, 175, 80)  # still inside the green bar

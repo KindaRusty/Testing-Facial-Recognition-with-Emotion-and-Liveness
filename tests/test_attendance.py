@@ -1,5 +1,6 @@
 """Attendance logic, attendance tables and their use in the pipeline (issue #48). No Qt, no camera."""
 
+import sqlite3
 from datetime import date, datetime, timedelta
 
 import numpy as np
@@ -7,7 +8,8 @@ import pytest
 
 from smartattend.app.attendance import AttendanceDecider
 from smartattend.app.attendance_db import AttendanceDB
-from smartattend.app.pipeline import InMemoryGallery, Pipeline
+from smartattend.app.gallery import InMemoryGallery
+from smartattend.app.pipeline import Pipeline
 from smartattend.common.config import load_config
 from smartattend.common.dummy import DummyEmbedder, DummyEmotion, DummyLiveness
 from smartattend.common.interfaces import FACE_SIZE, DetectedFace, LivenessResult
@@ -35,11 +37,8 @@ def test_eight_consecutive_real_frames_log_exactly_once():
 
 def test_one_spoof_frame_resets_the_real_counter():
     d = decider()
-    for t in frames(5):
-        d.update(1, True, "EMP001", t)
-    assert d.live_streak(1) == 5
+    assert [d.update(1, True, "EMP001", t) for t in frames(7)] == [None] * 7  # one frame short
     assert d.update(1, False, None, T0 + timedelta(seconds=1)) is None
-    assert d.live_streak(1) == 0
     after = [d.update(1, True, "EMP001", t) for t in frames(8, start=T0 + timedelta(seconds=2))]
     assert after[:7] == [None] * 7 and after[7] == "EMP001"
 
@@ -106,12 +105,34 @@ def test_attendance_rows_and_today_list():
     assert db.today_list(date(2026, 1, 1)) == []
 
 
-def test_emotion_and_unknown_events():
+def test_all_three_tables_of_issue_48_exist():
     db = AttendanceDB()
-    assert db.log_emotion("EMP001", "happy", 0.78, timestamp=T0) == 1
-    assert db.log_unknown(3, "spoof_attempt", "app_data/unknown/3.jpg", timestamp=T0) == 1
-    with pytest.raises(ValueError):
+    tables = {name for (name,) in db._query("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert {"attendance", "emotion_log", "unknown_events"} <= tables
+
+
+def test_emotion_log_rows():
+    db = AttendanceDB()
+    row = db.log_emotion("EMP001", "happy", 0.78, timestamp=T0)
+    db.log_emotion("EMP002", "sad", timestamp=T0 + timedelta(seconds=10))
+    assert db._query("SELECT id, employee_id, timestamp, emotion, confidence FROM emotion_log ORDER BY id") == [
+        (row, "EMP001", "2026-11-02 08:30:00", "happy", 0.78),
+        (row + 1, "EMP002", "2026-11-02 08:30:10", "sad", None),
+    ]
+
+
+def test_unknown_events_rows_and_event_type_check(tmp_path):
+    db = AttendanceDB()
+    db.log_unknown(1, "unknown", tmp_path / "visitor_1.jpg", timestamp=T0)
+    db.log_unknown(2, "spoof_attempt", timestamp=T0)
+    assert db._query("SELECT visitor_key, event_type, snapshot_path FROM unknown_events ORDER BY id") == [
+        (1, "unknown", str(tmp_path / "visitor_1.jpg")),
+        (2, "spoof_attempt", None),
+    ]
+    with pytest.raises(ValueError, match="event_type"):
         db.log_unknown(3, "intruder")
+    with pytest.raises(sqlite3.IntegrityError):  # the table itself refuses other types too
+        db._insert("INSERT INTO unknown_events (visitor_key, timestamp, event_type) VALUES (3, 'x', 'intruder')", ())
 
 
 def test_database_file_is_created_with_its_folder(tmp_path):
@@ -147,15 +168,17 @@ class ScriptedLiveness:
         return LivenessResult(is_real=real, score=0.95 if real else 0.05)
 
 
-def build_pipeline_with_attendance(liveness=None):
+def build_pipeline_with_attendance(liveness=None, emotion_log_seconds=0.0, enrolled=True):
     crop = np.random.default_rng(1).integers(0, 256, (FACE_SIZE, FACE_SIZE, 3), dtype=np.uint8)
     gallery = InMemoryGallery("cosine", 0.45)
-    gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(crop)])
+    if enrolled:
+        gallery.enroll("EMP001", "John Smith", [DummyEmbedder().embed(crop)])
     clock = iter(frames(100))
     db = AttendanceDB()
     pipeline = Pipeline(
         MovingDetector(crop), liveness or DummyLiveness(), DummyEmbedder(), DummyEmotion(), gallery,
         attendance=decider(last_checkin=db.last_checkin), attendance_db=db, clock=lambda: next(clock),
+        emotion_log_seconds=emotion_log_seconds,
     )
     return pipeline, db
 
@@ -179,6 +202,34 @@ def test_pipeline_spoof_frame_delays_the_checkin():
     assert results[5].status == "spoof" and results[5].track_id == results[0].track_id
     assert [i for i, r in enumerate(results) if r.new_checkin] == [5 + 8]
     assert len(db.today_list(T0.date())) == 1
+
+
+# ---- emotion_log written by the pipeline (TV3 plan section 4: at most 1 row / N seconds / person) ----
+
+def _emotion_rows(db):
+    return db._query("SELECT employee_id, timestamp, emotion, confidence FROM emotion_log ORDER BY id")
+
+
+def test_pipeline_logs_the_emotion_of_an_identified_employee_once_per_interval():
+    pipeline, db = build_pipeline_with_attendance(emotion_log_seconds=1.0)
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    results = [pipeline(i, frame)[0] for i in range(20)]  # 2 s at 10 FPS
+    first_known = next(i for i, r in enumerate(results) if r.status == "known")
+    assert first_known == 4  # the 5-of-8 vote: no row while the label is still "Unknown"
+    # rows at 0.4 s and 1.4 s, not one per frame
+    assert _emotion_rows(db) == [("EMP001", "2026-11-02 08:30:00", "neutral", 1.0),
+                                 ("EMP001", "2026-11-02 08:30:01", "neutral", 1.0)]
+
+
+def test_pipeline_does_not_log_emotions_of_strangers_spoofs_or_when_off():
+    stranger, db = build_pipeline_with_attendance(emotion_log_seconds=1.0, enrolled=False)
+    spoof, spoof_db = build_pipeline_with_attendance(ScriptedLiveness(spoof_frames=range(20)), 1.0)
+    off, off_db = build_pipeline_with_attendance(emotion_log_seconds=0)
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    for i in range(20):
+        stranger(i, frame), spoof(i, frame), off(i, frame)
+    assert _emotion_rows(db) == _emotion_rows(spoof_db) == _emotion_rows(off_db) == []
+    assert len(off_db.today_list(T0.date())) == 1  # turning emotion_log off does not touch check-ins
 
 
 # ---- Smoothed on-screen label (group A4) ---------------------------------------------------
@@ -238,3 +289,62 @@ def test_stranger_one_lucky_frame_stays_unknown():
     frame = np.zeros((480, 640, 3), dtype=np.uint8)
     results = [pipeline(i, frame)[0] for i in range(len(script))]
     assert all(r.status == "unknown" for r in results)
+
+
+# ---- A newcomer inheriting a track (webcam bug: stranger shown as the person just registered) ----
+
+def test_no_checkin_on_a_frame_that_does_not_match_the_vote_winner():
+    d = decider()
+    ids = ["EMP001"] * 7 + [None]  # 7/8 votes for EMP001, but the 8th face matches nobody
+    assert [d.update(1, True, e, t) for e, t in zip(ids, frames(8))] == [None] * 8
+    assert d.update(1, True, "EMP001", T0 + timedelta(seconds=1)) == "EMP001"
+
+
+def test_note_mismatch_resets_the_track_after_switch_frames():
+    d = decider()
+    for t in frames(8):
+        d.update(1, True, "EMP001", t)
+    assert d.note_mismatch(1, True) is False and d.voted_identity(1) == "EMP001"  # one bad frame is tolerated
+    assert d.note_mismatch(1, False) is False  # matched again: the count starts over
+    assert d.note_mismatch(1, True) is False
+    assert d.note_mismatch(1, True) is True and d.voted_identity(1) is None  # 2 in a row: new person
+
+
+def _pipeline_with_script(script, gallery, db=None):
+    clock = iter(frames(len(script) + 5))
+    crop = np.zeros((FACE_SIZE, FACE_SIZE, 3), dtype=np.uint8)
+    return Pipeline(
+        MovingDetector(crop), DummyLiveness(), SwitchingEmbedder(script), DummyEmotion(), gallery,
+        attendance=decider(last_checkin=db.last_checkin if db else None), attendance_db=db,
+        clock=lambda: next(clock),
+    )
+
+
+def test_stranger_who_inherits_the_track_is_unknown_and_never_checked_in():
+    a, stranger = np.eye(4, dtype=np.float32)[0], np.eye(4, dtype=np.float32)[2]
+    gallery = InMemoryGallery("cosine", 0.5)
+    gallery.enroll("EMP001", "Alice", [a])
+    db = AttendanceDB()
+    # Alice stands 6 frames (no check-in yet: needs 8), then a stranger takes over the same track
+    script = [a] * 6 + [stranger] * 12
+    pipeline = _pipeline_with_script(script, gallery, db)
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    results = [pipeline(i, frame)[0] for i in range(len(script))]
+    assert len({r.track_id for r in results}) == 1  # the IoU tracker kept the same track
+    assert results[5].name == "Alice"
+    assert all(r.status == "unknown" for r in results[7:])  # at most 1 frame of the old name
+    assert db.today_list(T0.date()) == []  # nobody was checked in for Alice
+    assert results[-1].closest == ("Alice", pytest.approx(0.0, abs=1e-5))
+
+
+def test_one_bad_frame_keeps_the_name_and_the_checkin():
+    a, other = np.eye(4, dtype=np.float32)[0], np.eye(4, dtype=np.float32)[2]
+    gallery = InMemoryGallery("cosine", 0.5)
+    gallery.enroll("EMP001", "Alice", [a])
+    db = AttendanceDB()
+    script = [a] * 5 + [other] + [a] * 6  # one frame where Alice turns her head
+    pipeline = _pipeline_with_script(script, gallery, db)
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    results = [pipeline(i, frame)[0] for i in range(len(script))]
+    assert results[5].name == "Alice"  # tolerated, label does not drop
+    assert [(e) for _, e in db.today_list(T0.date())] == ["EMP001"]

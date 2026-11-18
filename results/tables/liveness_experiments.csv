@@ -1,0 +1,2 @@
+run_id,model,epochs,lr,batch_size,img_size,train_dirs,val_dirs,n_live,n_spoof,best_epoch,val_acc,val_apcer,val_bpcer,val_hter,train_minutes,checkpoint,note
+20261114_133255,mobilenetv3_small_100,12,0.0003,64,112,data/processed/spoof_celeba/train;data/processed/spoof_split/train,data/processed/spoof_celeba/val;data/processed/spoof_split/val,17102,16957,11,0.9676,0.0505,0.0161,0.0333,45.6,checkpoints\mobilenetv3_20261114_133255.pth,"v2 celeba+self(BTH,NHH,TNH), val NTK, crop aug 0.45-1, 112px"

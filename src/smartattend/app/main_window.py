@@ -9,8 +9,8 @@ from __future__ import annotations
 import time
 from typing import Any, Callable
 
-from PyQt5.QtCore import QRect, Qt
-from PyQt5.QtGui import QColor, QImage, QPainter, QPen, QPixmap
+from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -25,54 +25,26 @@ from PyQt5.QtWidgets import (
 )
 
 from .dialogs import RegisterDialog
+from .overlay import BADGE_STYLES, EMOTION_ICON_SIZE, draw_faces, load_emotion_icons, separator
 from .pipeline import FaceResult
-from .video_thread import ProcessFn, RegistrationSettings, VideoThread
+from .registration import DwellTimer, RegistrationSettings
+from .video_thread import ProcessFn, VideoThread
 
 BUTTON_NAMES = ("Register", "History", "Dashboard", "Export report", "Settings")
 PANEL_WIDTH = 280
-# Box colour per FaceResult.status (section 4.3): green employee, yellow unknown, red SPOOF
-BOX_COLOURS = {"known": QColor(76, 175, 80), "unknown": QColor(255, 193, 7), "spoof": QColor(244, 67, 54)}
-CAPTION_HEIGHT = 20
-# A missed detection for a frame or two must not restart the 2-second banner timer
-UNKNOWN_GRACE_SECONDS = 0.5
-
-
-class DwellTimer:
-    """Becomes true once a condition has held for `hold_s` seconds. Pure Python, no Qt.
-
-    Gaps shorter than `grace_s` (detector flicker) do not restart the timer.
-    """
-
-    def __init__(self, hold_s: float, grace_s: float = UNKNOWN_GRACE_SECONDS):
-        self.hold_s = hold_s
-        self.grace_s = grace_s
-        self._since: float | None = None
-        self._last_active = 0.0
-
-    def update(self, active: bool, now: float) -> bool:
-        if active:
-            if self._since is None:
-                self._since = now
-            self._last_active = now
-        elif self._since is not None and now - self._last_active > self.grace_s:
-            self._since = None
-        return self._since is not None and now - self._since >= self.hold_s
-
-    def reset(self) -> None:
-        self._since = None
 
 
 class MainWindow(QMainWindow):
     def __init__(self, cfg: dict[str, Any], process_frame: ProcessFn | None = None):
         super().__init__()
-        self.cfg = cfg
-        # The gallery comes with the Pipeline; a bare process function (tests) has none
+        # The gallery and database come with the Pipeline; a bare process function (tests) has none
         self.gallery = getattr(process_frame, "gallery", None)
         self.attendance_db = getattr(process_frame, "attendance_db", None)
         self.registration = RegistrationSettings.from_config(cfg)
         self.clock: Callable[[], float] = time.monotonic  # replaced in tests
         self._unknown_timer = DwellTimer(float(cfg["app"]["unknown_banner_seconds"]))
         self.register_dialog: RegisterDialog | None = None
+        self.emotion_icons = load_emotion_icons()
         self.setWindowTitle("SmartAttend")
         self.resize(1000, 640)
         self._build_ui()
@@ -84,7 +56,10 @@ class MainWindow(QMainWindow):
         self.video_thread.registration_done.connect(self._on_registration_done)
         self.video_thread.registration_failed.connect(self._on_registration_failed)
         self.refresh_today()
-        self.show_model_warnings(getattr(process_frame, "warnings", []))
+        # Model-loading problems (e.g. a module running on its dummy), visible for the whole session
+        warnings = getattr(process_frame, "warnings", [])
+        self.model_warning.setText("\n".join(f"⚠ {w}" for w in warnings))
+        self.model_warning.setVisible(bool(warnings))
 
     def _build_ui(self) -> None:
         self.video_label = QLabel("Starting camera...")
@@ -98,7 +73,6 @@ class MainWindow(QMainWindow):
         top.addWidget(self.video_label, stretch=1)
         top.addWidget(self._build_panel())
 
-        # Model-loading problems (e.g. a module running on its dummy), visible for the whole session
         self.model_warning = QLabel("")
         self.model_warning.setWordWrap(True)
         self.model_warning.setStyleSheet("background-color: #ffcdd2; color: #b71c1c; padding: 6px;")
@@ -111,13 +85,16 @@ class MainWindow(QMainWindow):
         bottom = QHBoxLayout()
         self.buttons: dict[str, QPushButton] = {}
         for name in BUTTON_NAMES:
-            button = QPushButton(name)
+            button = self.buttons[name] = QPushButton(name)
             if name == "Register":
                 button.clicked.connect(self.open_register_dialog)
+            elif name == "Dashboard":
+                button.clicked.connect(self.open_dashboard_dialog)
             else:
-                button.clicked.connect(lambda _checked, n=name: self._not_implemented(n))
+                button.clicked.connect(
+                    lambda _checked, n=name: self.statusBar().showMessage(f"{n}: not implemented yet", 3000)
+                )
             bottom.addWidget(button)
-            self.buttons[name] = button
         bottom.addStretch()
         self.fps_label = QLabel("FPS --")
         bottom.addWidget(self.fps_label)
@@ -130,7 +107,7 @@ class MainWindow(QMainWindow):
         central = QWidget()
         central.setLayout(root)
         self.setCentralWidget(central)
-        self.statusBar()
+        self.statusBar()  # create it now so the layout does not jump on the first message
 
     def _build_panel(self) -> QFrame:
         panel = QFrame()
@@ -141,14 +118,27 @@ class MainWindow(QMainWindow):
         self.name_label = QLabel("No face")
         self.name_label.setStyleSheet("font-size: 16px; font-weight: bold;")
         self.id_label = QLabel("")
+        # REAL/SPOOF badge (issue #50): green REAL, red SPOOF, grey when there is no face
         self.liveness_label = QLabel("Liveness: --")
+        self.liveness_label.setStyleSheet(BADGE_STYLES["none"])
+        # Emotion icon (assets/emotions, from Bui Tien Hung) next to its label
+        self.emotion_icon = QLabel()
+        self.emotion_icon.setFixedSize(EMOTION_ICON_SIZE, EMOTION_ICON_SIZE)
         self.emotion_label = QLabel("Emotion: --")
+        emotion_row = QHBoxLayout()
+        emotion_row.addWidget(self.emotion_icon)
+        emotion_row.addWidget(self.emotion_label, stretch=1)
         self.status_label = QLabel("")
+        self.status_label.setStyleSheet("font-weight: bold; color: #2e7d32;")
         self.today_label = QLabel("Today (0):")
         self.today_list = QListWidget()
 
-        for widget in (self.name_label, self.id_label, _separator(), self.liveness_label, _separator(),
-                       self.emotion_label, _separator(), self.status_label, self.today_label):
+        for widget in (self.name_label, self.id_label, separator()):
+            layout.addWidget(widget)
+        layout.addWidget(self.liveness_label, alignment=Qt.AlignLeft)
+        layout.addWidget(separator())
+        layout.addLayout(emotion_row)
+        for widget in (separator(), self.status_label, self.today_label):
             layout.addWidget(widget)
         layout.addWidget(self.today_list, stretch=1)
         return panel
@@ -158,66 +148,60 @@ class MainWindow(QMainWindow):
 
     def on_frame(self, image: QImage, results: list[FaceResult], fps: float) -> None:
         if results:
-            _draw_faces(image, results)  # boxes are in frame pixels, so draw before scaling
-            self._update_panel(results[0])  # detector sorts by confidence: show the most confident face
-        else:
-            self._clear_panel()
+            draw_faces(image, results)  # boxes are in frame pixels, so draw before scaling
+        self._show_face(results[0] if results else None)  # detector sorts by confidence: show the most confident
         if any(r.new_checkin for r in results):
             self.refresh_today()
         # Banner only after an unmatched REAL face has stayed >= unknown_banner_seconds (section 4.4),
-        # and not while the registration dialog is already open. A "Face unclear" crop is not a stranger.
-        stranger = any(r.status == "unknown" and not getattr(r, "unclear", False) for r in results)
+        # and not while the registration dialog is open. A "Face unclear" crop is not a stranger.
+        stranger = any(r.status == "unknown" and not r.unclear for r in results)
         unknown_ready = self._unknown_timer.update(stranger, self.clock())
         self.banner.setVisible(unknown_ready and self.register_dialog is None)
 
-        pixmap = QPixmap.fromImage(image).scaled(
-            self.video_label.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
-        )
+        pixmap = QPixmap.fromImage(image).scaled(self.video_label.size(), Qt.KeepAspectRatio,
+                                                 Qt.SmoothTransformation)
         self.video_label.setPixmap(pixmap)
         self.fps_label.setText(f"FPS {fps:.1f}")
 
-    def _update_panel(self, face: FaceResult) -> None:
-        live = face.liveness
-        self.liveness_label.setText(f"Liveness: {'REAL' if live.is_real else 'SPOOF'} ({live.score:.2f})")
-        if face.status == "spoof":
-            self.name_label.setText("SPOOF - not recognised")
-            self.id_label.setText("")
-            self.emotion_label.setText("Emotion: --")
-            self.status_label.setText("")
-            return
-        if face.checked_in_at is not None:
-            self.status_label.setText(f"\u2705 Checked in at {face.checked_in_at:%H:%M}")
+    def _show_face(self, face: FaceResult | None) -> None:
+        """Fill the right-hand panel for one face, or reset it when there is none."""
+        name, id_text, liveness, emotion, status = "No face", "", "Liveness: --", "Emotion: --", ""
+        badge, icon_label = "none", None
+        if face is not None:
+            live = face.liveness
+            badge = "real" if live.is_real else "spoof"
+            liveness = f"{badge.upper()} ({live.score:.2f})"
+            if face.status == "spoof":
+                name = "SPOOF - not recognised"
+            else:
+                name = face.name
+                if face.status == "known":
+                    id_text = f"ID: {face.employee_id}  ({face.match_score:.2f})"
+                elif face.closest is not None:  # lets the webcam test read a stranger's score (#22)
+                    id_text = f"Closest: {face.closest[0]} ({face.closest[1]:.2f})"
+                if face.emotion is not None:
+                    icon_label = face.emotion.label
+                    emotion = f"{icon_label.capitalize()} ({float(face.emotion.probs.max()):.2f})"
+                if face.checked_in_at is not None:
+                    status = f"✅ Checked in at {face.checked_in_at:%H:%M}"
+        for label, text in ((self.name_label, name), (self.id_label, id_text), (self.liveness_label, liveness),
+                            (self.emotion_label, emotion), (self.status_label, status)):
+            label.setText(text)
+        self.liveness_label.setStyleSheet(BADGE_STYLES[badge])
+        icon = self.emotion_icons.get(icon_label)
+        if icon is None:
+            self.emotion_icon.clear()
         else:
-            self.status_label.setText("")
-        self.name_label.setText(face.name)
-        self.id_label.setText(f"ID: {face.employee_id}  ({face.match_score:.2f})" if face.status == "known" else "")
-        if face.emotion is None:
-            self.emotion_label.setText("Emotion: --")
-        else:
-            prob = float(face.emotion.probs.max())
-            self.emotion_label.setText(f"Emotion: {face.emotion.label} ({prob:.2f})")
-
-    def _clear_panel(self) -> None:
-        self.name_label.setText("No face")
-        self.id_label.setText("")
-        self.liveness_label.setText("Liveness: --")
-        self.emotion_label.setText("Emotion: --")
-        self.status_label.setText("")
-
-    def show_model_warnings(self, warnings: list[str]) -> None:
-        self.model_warning.setText("\n".join(f"\u26a0 {w}" for w in warnings))
-        self.model_warning.setVisible(bool(warnings))
+            self.emotion_icon.setPixmap(icon)
 
     def refresh_today(self) -> None:
         """Reload today's check-ins (newest first) from the attendance database."""
         if self.attendance_db is None:
             return
         rows = self.attendance_db.today_list()
-        name_of = getattr(self.gallery, "name_of", None)
         self.today_list.clear()
         for ts, employee_id in rows:
-            name = (name_of(employee_id) if name_of else None) or employee_id
-            self.today_list.addItem(f"{ts:%H:%M}  {name}")
+            self.today_list.addItem(f"{ts:%H:%M}  {self.gallery.name_of(employee_id) or employee_id}")
         self.today_label.setText(f"Today ({len(rows)}):")
 
     def on_error(self, message: str) -> None:
@@ -261,65 +245,28 @@ class MainWindow(QMainWindow):
         dialog.set_progress(len(embeddings), self.registration.samples, "Checking for duplicates...")
         duplicate = self.gallery.find_duplicate(embeddings)
         if duplicate is not None:
-            name = getattr(self.gallery, "name_of", lambda _code: None)(duplicate)
-            label = f"{name} ({duplicate})" if name else duplicate
+            label = f"{self.gallery.name_of(duplicate)} ({duplicate})"
             if not self.confirm_duplicate(label):
                 dialog.capture_failed(f"Not registered: possibly already registered as {label}.")
                 return
-        try:
-            self.gallery.enroll(dialog.employee_id, dialog.full_name, embeddings)
-        except ValueError as exc:  # e.g. the ID was taken while the photos were being captured
-            dialog.capture_failed(str(exc))
-            return
+        # The ID cannot be taken here: the dialog checked it and locks the form while capturing
+        self.gallery.enroll(dialog.employee_id, dialog.full_name, embeddings)
         self.statusBar().showMessage(f"Registered {dialog.full_name} ({dialog.employee_id})", 5000)
         dialog.accept()
 
     def confirm_duplicate(self, label: str) -> bool:
         """Ask whether to register anyway when the face already matches someone (patched in tests)."""
-        answer = QMessageBox.question(
-            self,
-            "Possible duplicate",
-            f"This face is possibly already registered as {label}.\nRegister anyway?",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
+        answer = QMessageBox.question(self, "Possible duplicate",
+                                      f"This face is possibly already registered as {label}.\nRegister anyway?",
+                                      QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         return answer == QMessageBox.Yes
 
-    def _not_implemented(self, name: str) -> None:
-        self.statusBar().showMessage(f"{name}: not implemented yet", 3000)
+    def open_dashboard_dialog(self) -> None:
+        from .dashboard import DashboardDialog
+
+        dialog = DashboardDialog(self.attendance_db, parent=self)
+        dialog.exec_()
 
     def closeEvent(self, event) -> None:
         self.video_thread.stop()
         super().closeEvent(event)
-
-
-def _caption(face: FaceResult) -> str:
-    if face.status == "spoof":
-        return "SPOOF"
-    emotion = f" | {face.emotion.label}" if face.emotion is not None else ""
-    return f"{face.name} | REAL{emotion}"
-
-
-def _draw_faces(image: QImage, results: list[FaceResult]) -> None:
-    """Draw a coloured box and a caption bar for each face, in place on `image`."""
-    painter = QPainter(image)
-    try:
-        for face in results:
-            colour = BOX_COLOURS[face.status]
-            x, y, w, h = face.box
-            painter.setPen(QPen(colour, 3))
-            painter.drawRect(x, y, w, h)
-            # Caption above the box, or inside it when the face touches the top edge
-            bar = QRect(x, y - CAPTION_HEIGHT if y >= CAPTION_HEIGHT else y, max(w, 160), CAPTION_HEIGHT)
-            painter.fillRect(bar, colour)
-            painter.setPen(Qt.black)
-            painter.drawText(bar.adjusted(4, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, _caption(face))
-    finally:
-        painter.end()
-
-
-def _separator() -> QFrame:
-    line = QFrame()
-    line.setFrameShape(QFrame.HLine)
-    line.setFrameShadow(QFrame.Sunken)
-    return line

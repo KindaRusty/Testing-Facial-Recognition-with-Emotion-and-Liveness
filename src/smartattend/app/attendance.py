@@ -2,7 +2,8 @@
 
 A check-in is logged only when the SAME track satisfies all of:
   1. liveness REAL for `live_frames_required` (8) consecutive frames - one SPOOF frame resets it;
-  2. identified as the same employee in >= `votes_required` (5) of the last `vote_window` (8) frames;
+  2. identified as the same employee in >= `votes_required` (5) of the last `vote_window` (8) frames,
+     including the current frame;
   3. that employee has no check-in within the last `cooldown_minutes` (30).
 Rule 3 also consults the database (via `last_checkin`), so restarting the app does not
 log everybody a second time.
@@ -20,6 +21,7 @@ from typing import Any, Callable
 class _TrackState:
     votes: deque  # employee_id (or None) per recent frame
     live_streak: int = 0
+    mismatch: int = 0  # consecutive frames whose face no longer matches the track's voted identity
 
 
 @dataclass
@@ -28,6 +30,7 @@ class AttendanceDecider:
     vote_window: int = 8
     votes_required: int = 5
     cooldown_minutes: float = 30
+    switch_frames: int = 2  # this many mismatching frames in a row -> a different person took over the track
     # employee_id -> time of the last stored check-in (AttendanceDB.last_checkin), or None
     last_checkin: Callable[[str], datetime | None] | None = None
     _tracks: dict[int, _TrackState] = field(default_factory=dict, init=False, repr=False)
@@ -41,6 +44,7 @@ class AttendanceDecider:
             vote_window=int(app["attendance_vote_window"]),
             votes_required=int(app["attendance_votes_required"]),
             cooldown_minutes=float(app["attendance_cooldown_minutes"]),
+            switch_frames=int(app["track_switch_frames"]),
             last_checkin=last_checkin,
         )
 
@@ -59,7 +63,7 @@ class AttendanceDecider:
             return None
 
         winner = self.voted_identity(track_id)
-        if winner is None:
+        if winner is None or winner != employee_id:  # the face on this very frame must be the winner too
             return None
         if self.checked_in_at(winner, now) is not None:
             return None
@@ -92,9 +96,21 @@ class AttendanceDecider:
             return None
         return counts[0][0]
 
-    def live_streak(self, track_id: int) -> int:
+    def note_mismatch(self, track_id: int, mismatched: bool) -> bool:
+        """Count frames where the face no longer matches the track's identity.
+
+        After `switch_frames` in a row the track is forgotten (votes and REAL streak), so a
+        newcomer who inherited the track from the IoU tracker never shows or logs the old
+        person. Returns True when the track was reset. One bad frame (head turn) is tolerated.
+        """
         state = self._tracks.get(track_id)
-        return state.live_streak if state else 0
+        if state is None:
+            return False
+        state.mismatch = state.mismatch + 1 if mismatched else 0
+        if state.mismatch < self.switch_frames:
+            return False
+        self.forget(track_id)
+        return True
 
     def forget(self, track_id: int) -> None:
         """Drop the state of a track that left the frame."""

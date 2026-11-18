@@ -1,0 +1,1 @@
+timestamp,member,target_emotion,predicted_emotion,confidence,match,model,raw_angry,raw_disgust,raw_fear,raw_happy,raw_sad,raw_surprise,raw_neutral,smooth_angry,smooth_disgust,smooth_fear,smooth_happy,smooth_sad,smooth_surprise,smooth_neutral
