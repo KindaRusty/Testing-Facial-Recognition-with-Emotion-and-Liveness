@@ -40,10 +40,13 @@ emotion:              # Member 3 - emotion recognition
   weights: weights/emotion/resnet18_best.pth   # full checkpoint: load ckpt["model_state_dict"]
   labels: [angry, disgust, fear, happy, sad, surprise, neutral]
   every_n_frames: 3   # run emotion only every 3rd frame to keep FPS up
+  ema_alpha: 0.50     # EMA smoothing factor per track (alpha=0.50 gives ~300ms response time at every_n_frames=3)
+  center_crop_ratio: 0.56  # Center-crop ratio (0.56 = 63x63 on 112x112) to match FER-2013 tight face distribution
+  neutral_gate_threshold: 0.12  # If sad/angry confidence margin over neutral is < 0.12, default to neutral
 
 app:                  # Member 4 - pipeline integration + GUI
   camera_index: 0
-  use_dummy_models: true            # false = real model for every module whose weights exist, dummy + on-screen warning otherwise
+  use_dummy_models: false           # false = real model for every module whose weights exist, dummy + on-screen warning otherwise
   attendance_cooldown_minutes: 30   # do not log the same person twice within this window
   live_frames_required: 8           # face must be REAL for N consecutive frames before logging attendance
   attendance_vote_window: 8         # identity vote over the last N frames of the same track ...

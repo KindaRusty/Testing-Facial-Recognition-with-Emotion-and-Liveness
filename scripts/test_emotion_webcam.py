@@ -21,7 +21,7 @@ import numpy as np
 from smartattend.common.config import load_config
 from smartattend.common.interfaces import EMOTION_LABELS
 from smartattend.detection.mediapipe_detector import MediaPipeFaceDetector
-from smartattend.emotion.inference import TorchEmotionClassifier, ema_smooth
+from smartattend.emotion.inference import TorchEmotionClassifier, apply_neutral_gate, ema_smooth
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,6 +46,9 @@ def draw_side_panel(
     model: str,
     fps: float,
     use_ema: bool,
+    use_neutral_gate: bool = True,
+    alpha: float = 0.35,
+    neutral_gate_thresh: float = 0.12,
 ) -> None:
     """Draw a dedicated dark lateral UI table showing probabilities and controls."""
     h, w = frame.shape[:2]
@@ -81,7 +84,9 @@ def draw_side_panel(
 
     # Footer controls
     cv2.line(frame, (w - panel_w + 10, h - 85), (w - 10, h - 85), (70, 70, 70), 1)
-    cv2.putText(frame, f"EMA: {'ON (0.3)' if use_ema else 'OFF'}  [E]", (w - panel_w + 15, h - 65), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (100, 255, 100) if use_ema else (100, 100, 255), 1)
+    ema_str = f"ON ({alpha:.2f})" if use_ema else "OFF"
+    gate_str = f"ON ({neutral_gate_thresh:.2f})" if use_neutral_gate else "OFF"
+    cv2.putText(frame, f"EMA: {ema_str} [E] | GATE: {gate_str} [G]", (w - panel_w + 15, h - 65), cv2.FONT_HERSHEY_SIMPLEX, 0.33, (100, 255, 100) if (use_ema or use_neutral_gate) else (100, 100, 255), 1)
     cv2.putText(frame, "Cycle: [C] | Log: [S]", (w - panel_w + 15, h - 42), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (180, 180, 180), 1)
     cv2.putText(frame, "Quit: [Q]", (w - panel_w + 15, h - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (180, 180, 180), 1)
 
@@ -93,6 +98,12 @@ def main() -> None:
     parser.add_argument("--member", type=str, default="Tester", help="Team member name")
     parser.add_argument("--out_csv", type=Path, default=REPO_ROOT / "results" / "tables" / "webcam_test_log.csv")
     parser.add_argument("--smoke-test", action="store_true", help="Run 1-frame verification and exit")
+    parser.add_argument("--alpha", type=float, default=0.35, help="EMA smoothing factor")
+    parser.add_argument("--neutral-gate", type=float, default=0.12, help="Neutral gating threshold margin")
+    parser.add_argument("--no-neutral-gate", action="store_true", help="Disable neutral gating")
+    parser.add_argument("--no-ema", action="store_true", help="Disable EMA temporal smoothing")
+    parser.add_argument("--duration", type=float, default=None, help="Automatic test duration in seconds")
+    parser.add_argument("--auto-log", action="store_true", help="Automatically log every frame to CSV")
     args = parser.parse_args()
 
     cfg = load_config()
@@ -113,14 +124,20 @@ def main() -> None:
 
     target_emotions = [None, *EMOTION_LABELS]
     target_idx = 0
-    use_ema = True
+    use_ema = not args.no_ema
+    use_neutral_gate = not args.no_neutral_gate
     smoothed: np.ndarray | None = None
     fps = 0.0
-    prev_time = time.time()
+    start_time = time.time()
+    prev_time = start_time
 
-    print("\nControls: [C] Cycle target | [E] Toggle EMA | [S] Log sample | [Q] Quit\n")
+    print("\nControls: [C] Cycle target | [E] Toggle EMA | [G] Toggle Gate | [S] Log sample | [Q] Quit\n")
 
     while True:
+        if args.duration is not None and (time.time() - start_time) >= args.duration:
+            print(f"[INFO] Duration limit reached ({args.duration}s). Exiting.")
+            break
+
         ok, frame = cap.read()
         if not ok:
             break
@@ -135,16 +152,19 @@ def main() -> None:
             det = detections[0]
             x, y, bw, bh = det.box
             res = classifier.predict(det.face)
-            smoothed = ema_smooth(smoothed, res.probs, alpha=0.3) if use_ema else res.probs
+            smoothed = ema_smooth(smoothed, res.probs, alpha=args.alpha) if use_ema else res.probs
             probs = smoothed
-            pred_idx = int(np.argmax(probs))
-            pred_label = EMOTION_LABELS[pred_idx]
+            pred_label = apply_neutral_gate(probs, threshold=args.neutral_gate if use_neutral_gate else 0.0)
+            pred_idx = EMOTION_LABELS.index(pred_label)
             conf = float(probs[pred_idx])
 
             target = target_emotions[target_idx]
             box_col = (0, 255, 0) if (target and target.lower() == pred_label.lower()) else (0, 200, 255)
             cv2.rectangle(frame, (x, y), (x + bw, y + bh), box_col, 2)
             cv2.putText(frame, f"{pred_label.upper()} ({conf:.0%})", (x, max(20, y - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, box_col, 2)
+
+            if args.auto_log or args.duration is not None:
+                log_sample(args.out_csv, args.member, target_emotions[target_idx], pred_label, conf, args.model)
         else:
             smoothed = None
 
@@ -161,6 +181,9 @@ def main() -> None:
             model=args.model,
             fps=fps,
             use_ema=use_ema,
+            use_neutral_gate=use_neutral_gate,
+            alpha=args.alpha,
+            neutral_gate_thresh=args.neutral_gate,
         )
 
         cv2.imshow("SmartAttend - Emotion Probe", frame)
@@ -172,6 +195,8 @@ def main() -> None:
         elif key == ord("e"):
             use_ema = not use_ema
             smoothed = None
+        elif key == ord("g"):
+            use_neutral_gate = not use_neutral_gate
         elif key == ord("s") and detections:
             log_sample(args.out_csv, args.member, target_emotions[target_idx], pred_label, conf, args.model)
             print(f"[LOG] Sample saved: {pred_label} ({conf:.2f})")

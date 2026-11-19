@@ -7,7 +7,22 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
+
+# ---------------------------------------------------------------------------
+# Windows: PyQt5 modifies the process DLL search flags / runtime state upon import,
+# which causes a subsequent ``import torch`` to fail with:
+#   OSError: [WinError 1114] A dynamic link library (DLL) initialization routine failed
+#   Error loading ".../c10.dll" or one of its dependencies.
+# Importing torch before PyQt5 ensures PyTorch's C++ runtimes and DLLs (c10, OpenMP, etc.)
+# are initialized cleanly. If torch is not installed, pass silently so dummy mode works.
+# See: https://github.com/pytorch/pytorch/issues/83688
+try:
+    import torch  # noqa: F401
+except ImportError:
+    pass
+# ---------------------------------------------------------------------------
 
 from PyQt5.QtWidgets import QApplication
 
