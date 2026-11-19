@@ -41,6 +41,11 @@ class InMemoryGallery:
     def __contains__(self, employee_id: object) -> bool:
         return employee_id in self._people
 
+    def employees(self) -> dict[str, str]:
+        """employee_id -> name of everyone registered (for the attendance report, #53)."""
+        with self._lock:
+            return {employee_id: name for employee_id, (name, _) in self._people.items()}
+
     def name_of(self, employee_id: str) -> str | None:
         person = self._people.get(employee_id)
         return person[0] if person else None

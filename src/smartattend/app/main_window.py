@@ -9,9 +9,11 @@ from __future__ import annotations
 import time
 from typing import Any, Callable
 
-from PyQt5.QtCore import Qt
+import numpy as np
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -32,6 +34,8 @@ from .video_thread import ProcessFn, VideoThread
 
 BUTTON_NAMES = ("Register", "History", "Dashboard", "Export report", "Settings")
 PANEL_WIDTH = 280
+ALERT_THUMB_SIZE = 64
+ALERT_STYLE = "background-color: #c62828; color: white;"
 
 
 class MainWindow(QMainWindow):
@@ -45,6 +49,9 @@ class MainWindow(QMainWindow):
         self._unknown_timer = DwellTimer(float(cfg["app"]["unknown_banner_seconds"]))
         self.register_dialog: RegisterDialog | None = None
         self.emotion_icons = load_emotion_icons()
+        app_cfg = cfg["app"]
+        self.alert_display_ms = int(float(app_cfg.get("alert_display_seconds", 8)) * 1000)
+        self.work_start_time = str(app_cfg.get("work_start_time", "09:00"))
         self.setWindowTitle("SmartAttend")
         self.resize(1000, 640)
         self._build_ui()
@@ -81,15 +88,20 @@ class MainWindow(QMainWindow):
         self.banner = QLabel("Unknown person - click [Register]")
         self.banner.setStyleSheet("background-color: #ffd54f; padding: 6px; font-weight: bold;")
         self.banner.hide()
+        self.alert_panel = self._build_alert_panel()
 
         bottom = QHBoxLayout()
         self.buttons: dict[str, QPushButton] = {}
+        handlers = {
+            "Register": self.open_register_dialog,
+            "History": self.open_history_dialog,
+            "Dashboard": self.open_dashboard_dialog,
+            "Export report": self.open_export_dialog,
+        }
         for name in BUTTON_NAMES:
             button = self.buttons[name] = QPushButton(name)
-            if name == "Register":
-                button.clicked.connect(self.open_register_dialog)
-            elif name == "Dashboard":
-                button.clicked.connect(self.open_dashboard_dialog)
+            if name in handlers:
+                button.clicked.connect(handlers[name])
             else:
                 button.clicked.connect(
                     lambda _checked, n=name: self.statusBar().showMessage(f"{n}: not implemented yet", 3000)
@@ -102,12 +114,60 @@ class MainWindow(QMainWindow):
         root = QVBoxLayout()
         root.addWidget(self.model_warning)
         root.addLayout(top, stretch=1)
+        root.addWidget(self.alert_panel)
         root.addWidget(self.banner)
         root.addLayout(bottom)
         central = QWidget()
         central.setLayout(root)
         self.setCentralWidget(central)
         self.statusBar()  # create it now so the layout does not jump on the first message
+
+    def _build_alert_panel(self) -> QFrame:
+        """Red security alert under the video (#53): snapshot thumbnail, message, Dismiss. Hidden by default."""
+        panel = QFrame()
+        panel.setStyleSheet(ALERT_STYLE)
+        self.alert_thumb = QLabel()
+        self.alert_thumb.setFixedSize(ALERT_THUMB_SIZE, ALERT_THUMB_SIZE)
+        self.alert_text = QLabel("")
+        self.alert_text.setStyleSheet(f"{ALERT_STYLE} font-weight: bold; font-size: 14px;")
+        self.alert_text.setWordWrap(True)
+        dismiss = QPushButton("Dismiss")
+        dismiss.setStyleSheet("background-color: white; color: #c62828; padding: 4px 10px;")
+        dismiss.clicked.connect(self.hide_alert)
+        layout = QHBoxLayout(panel)
+        layout.setContentsMargins(6, 4, 6, 4)
+        layout.addWidget(self.alert_thumb)
+        layout.addWidget(self.alert_text, stretch=1)
+        layout.addWidget(dismiss)
+        self._alert_timer = QTimer(self)
+        self._alert_timer.setSingleShot(True)
+        self._alert_timer.timeout.connect(self.hide_alert)
+        panel.hide()
+        return panel
+
+    def show_alert(self, face: FaceResult) -> None:
+        alert = face.alert
+        when = f"{alert.timestamp:%H:%M:%S}"
+        if alert.event_type == "spoof_attempt":
+            text = f"⛔ Spoof attempt blocked at {when} (event #{alert.visitor_key}) - photo or screen detected"
+        else:
+            seen = "new visitor" if alert.new_visitor else "seen before"
+            text = f"⚠ Unknown visitor #{alert.visitor_key} at {when} ({seen}) - not a registered employee"
+        self.alert_text.setText(text)
+        if face.face is not None:
+            rgb = np.ascontiguousarray(face.face)
+            image = QImage(rgb.data, rgb.shape[1], rgb.shape[0], rgb.strides[0], QImage.Format_RGB888).copy()
+            self.alert_thumb.setPixmap(QPixmap.fromImage(image).scaled(
+                ALERT_THUMB_SIZE, ALERT_THUMB_SIZE, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        else:
+            self.alert_thumb.clear()
+        self.alert_panel.show()
+        QApplication.beep()
+        self._alert_timer.start(self.alert_display_ms)
+
+    def hide_alert(self) -> None:
+        self._alert_timer.stop()
+        self.alert_panel.hide()
 
     def _build_panel(self) -> QFrame:
         panel = QFrame()
@@ -152,6 +212,9 @@ class MainWindow(QMainWindow):
         self._show_face(results[0] if results else None)  # detector sorts by confidence: show the most confident
         if any(r.new_checkin for r in results):
             self.refresh_today()
+        alerted = [r for r in results if r.alert is not None]
+        if alerted:
+            self.show_alert(alerted[0])
         # Banner only after an unmatched REAL face has stayed >= unknown_banner_seconds (section 4.4),
         # and not while the registration dialog is open. A "Face unclear" crop is not a stranger.
         stranger = any(r.status == "unknown" and not r.unclear for r in results)
@@ -177,7 +240,9 @@ class MainWindow(QMainWindow):
                 name = face.name
                 if face.status == "known":
                     id_text = f"ID: {face.employee_id}  ({face.match_score:.2f})"
-                elif face.closest is not None:  # lets the webcam test read a stranger's score (#22)
+                elif face.visitor_key is not None:  # clustered stranger (#53)
+                    name = f"{face.name} - visitor #{face.visitor_key}"
+                if face.status == "unknown" and face.closest is not None:  # webcam test reads this score (#22)
                     id_text = f"Closest: {face.closest[0]} ({face.closest[1]:.2f})"
                 if face.emotion is not None:
                     icon_label = face.emotion.label
@@ -260,6 +325,28 @@ class MainWindow(QMainWindow):
                                       f"This face is possibly already registered as {label}.\nRegister anyway?",
                                       QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         return answer == QMessageBox.Yes
+
+    # ---- History and Excel report (#53) -------------------------------------------------
+
+    def _name_of(self, employee_id: str) -> str | None:
+        return self.gallery.name_of(employee_id) if self.gallery is not None else None
+
+    def open_history_dialog(self) -> None:
+        from .history import HistoryDialog
+
+        if self.attendance_db is None:
+            self.statusBar().showMessage("History: no attendance database attached to the pipeline", 3000)
+            return
+        HistoryDialog(self.attendance_db, self._name_of, parent=self).exec_()
+
+    def open_export_dialog(self) -> None:
+        from .history import ExportReportDialog
+
+        if self.attendance_db is None:
+            self.statusBar().showMessage("Export report: no attendance database attached to the pipeline", 3000)
+            return
+        employees = self.gallery.employees if self.gallery is not None else dict
+        ExportReportDialog(self.attendance_db, employees, self.work_start_time, parent=self).exec_()
 
     def open_dashboard_dialog(self) -> None:
         from .dashboard import DashboardDialog
