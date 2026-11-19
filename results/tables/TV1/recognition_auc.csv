@@ -1,0 +1,7 @@
+model,pairs_file,n_pairs,metric,auc,eer,tpr_at_fpr1,thr_eer,thr_fpr1,input_size,weights,loss,class_acc_val,class_acc_test
+softmax,verification_pairs_val.txt,8805,cosine,0.95068,0.10846,0.58331,0.13346,0.28018,64,softmax_best.pth,Softmax,0.8782,0.8758
+softmax,verification_pairs_val.txt,8805,euclidean,0.95068,0.10846,0.58331,1.31646,1.19985,64,softmax_best.pth,Softmax,0.8782,0.8758
+triplet_v3,verification_pairs_val.txt,8805,cosine,0.96352,0.09154,0.5752,0.17811,0.38941,64,triplet_v3_best.pth,Triplet,,
+triplet_v3,verification_pairs_val.txt,8805,euclidean,0.96352,0.09154,0.5752,1.2821,1.10507,64,triplet_v3_best.pth,Triplet,,
+arcface_v1,verification_pairs_val.txt,8805,cosine,0.93356,0.1389,0.57381,0.12028,0.27424,64,arcface_v1_best.pth,ArcFace,,
+arcface_v1,verification_pairs_val.txt,8805,euclidean,0.93356,0.1389,0.57381,1.32644,1.20479,64,arcface_v1_best.pth,ArcFace,,

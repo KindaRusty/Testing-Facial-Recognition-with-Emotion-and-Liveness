@@ -252,9 +252,21 @@ Theo agreement, Hùng phụ trách 4 mảng (detection, embedding/matching, face
 | Chọn khi | Mốc 1 đạt đúng hạn | Triplet hoặc face database bị trễ |
 
 **A, phương pháp:**
-1. `masks.py`: MediaPipe Face Mesh **offline** lấy landmark mũi, má, cằm → vẽ đa giác che nửa dưới khuôn mặt, màu/hoạ tiết ngẫu nhiên. Nếu ảnh dataset quá nhỏ (ví dụ 64×64), Face Mesh thường không bắt được landmark, khi đó dùng **đa giác cố định theo tỉ lệ ảnh đã căn chỉnh** (ảnh dataset đã được căn chỉnh nên vị trí mũi, cằm gần như cố định).
-2. Fine-tune model tốt nhất với **50% xác suất** đeo khẩu trang tổng hợp; lr 1e-3 → cosine, 5–10 epoch.
-3. Đánh giá:
+1. `masks.py` vẽ đa giác tổng hợp che nửa dưới crop đã căn chỉnh; vị trí được jitter nhẹ và màu khẩu trang được chọn ngẫu nhiên. Với ảnh nhỏ 64×64, dùng đa giác cố định theo tỉ lệ thay vì dựa vào Face Mesh.
+2. Fine-tune Triplet v4 với **50% xác suất** đeo khẩu trang tổng hợp:
+   ```powershell
+   python -m smartattend.recognition.train --loss triplet --run-name triplet_v4_masked `
+     --init-weights weights/recognition/triplet_v4_best.pth --mask-prob 0.5 `
+     --lr 1e-3 --margin 0.2 --epochs 5 --remove-maxpool `
+     --dev-pairs data/processed/dev_pairs_val.txt
+   ```
+3. So sánh baseline và fine-tuned model trên cùng các verification pairs; one-mask AUC tính cả hai hướng che:
+   ```powershell
+   python -m smartattend.recognition.evaluate_masked `
+     --weights weights/recognition/triplet_v4_best.pth weights/recognition/triplet_v4_masked_best.pth
+   ```
+   Kết quả được ghi vào `results/tables/masked_auc.csv`.
+   Chỉ đổi `recognition.weights` sang checkpoint mới sau khi đã xem bảng và xác nhận model sau fine-tuning phù hợp; ứng dụng nạp model từ cấu hình này.
 
 | Model | AUC không khẩu trang | AUC một ảnh có khẩu trang | AUC cả hai có khẩu trang |
 |---|---|---|---|

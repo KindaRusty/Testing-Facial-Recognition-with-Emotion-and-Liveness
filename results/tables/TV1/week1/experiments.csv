@@ -1,3 +1,0 @@
-date,member,module,run_name,backbone,loss,lr,batch_size,epochs,optimizer,augmentation,metric_name,metric_value,weights_file,notes
-2026-10-29,TV1,recognition,softmax,resnet18,ce,0.1,256,25,sgd,flip+crop+jitter,val_acc,0.8782,softmax_best.pth,test_acc=0.8758; input=64; remove_maxpool=True; label_smoothing=0.1; warmup_epochs=1.0; seed=42
-2026-10-29,TV1,recognition,softmax,resnet18,ce,0.1,256,25,sgd,flip+crop+jitter,auc_cosine,0.95068,softmax_best.pth,eer=0.10846; tpr@fpr1=0.58331; thr_eer=0.13346; thr_fpr1=0.28018; pairs=verification_pairs_val.txt; n_pairs=8805
