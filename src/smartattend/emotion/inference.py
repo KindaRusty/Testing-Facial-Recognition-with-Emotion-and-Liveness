@@ -6,7 +6,12 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import torch
+
+try:
+    import torch
+except ImportError:
+    torch = None
+
 from PIL import Image
 
 from smartattend.common.interfaces import (
@@ -31,8 +36,8 @@ def ema_smooth(
 ) -> np.ndarray:
     """Apply exponential moving average (EMA) smoothing to probability distributions.
 
-    Formula: p = (1 - alpha) * p_prev + alpha * p_new.
-    With default alpha=0.3: p = 0.7 * p_prev + 0.3 * p_new.
+    Formula: p = (1 - alpha) * p_prev + alpha * new_probs.
+    With default alpha=0.3: p = 0.7 * p_prev + 0.3 * new_probs.
     """
     new = np.asarray(new_probs, dtype=np.float32)
     if prev_probs is None:
@@ -44,6 +49,18 @@ def ema_smooth(
     if total > 0:
         smoothed /= total
     return smoothed.astype(np.float32)
+
+
+def apply_neutral_gate(
+    probs: np.ndarray,
+    threshold: float = 0.12,
+    labels: tuple[str, ...] = EMOTION_LABELS,
+) -> str:
+    """Return argmax label, falling back to 'neutral' when top is sad/angry with margin < threshold."""
+    top = int(np.argmax(probs))
+    if labels[top] in ("sad", "angry") and float(probs[top] - probs[labels.index("neutral")]) < threshold:
+        return "neutral"
+    return labels[top]
 
 
 class TorchEmotionClassifier(EmotionClassifier):
@@ -59,8 +76,11 @@ class TorchEmotionClassifier(EmotionClassifier):
         cfg_emo: dict[str, Any] | None = None,
         device: str = "cpu",
     ) -> None:
+        if torch is None:
+            raise ImportError("PyTorch is required to use TorchEmotionClassifier")
         cfg_emo = cfg_emo or {}
         self.device = torch.device(device)
+        self.center_crop_ratio = float(cfg_emo.get("center_crop_ratio", 0.56))
 
         ckpt = torch.load(Path(weights), map_location=self.device, weights_only=False)
         state = ckpt.get("model_state_dict", ckpt) if isinstance(ckpt, dict) else ckpt
@@ -81,6 +101,10 @@ class TorchEmotionClassifier(EmotionClassifier):
 
     def preprocess(self, face: np.ndarray) -> np.ndarray:
         """Preprocess (112, 112, 3) RGB face crop to (1, S, S) float32 in [-1, 1]."""
+        if 0.0 < self.center_crop_ratio < 1.0:
+            h, w = face.shape[:2]
+            ch, cw = int(round(h * self.center_crop_ratio)), int(round(w * self.center_crop_ratio))
+            face = face[(h - ch) // 2 : (h - ch) // 2 + ch, (w - cw) // 2 : (w - cw) // 2 + cw]
         img = Image.fromarray(face).convert("L").resize((self.input_size, self.input_size), Image.BILINEAR)
         x = (np.asarray(img, dtype=np.float32) / 255.0 - EMOTION_MEAN) / EMOTION_STD
         return x[None, :, :]

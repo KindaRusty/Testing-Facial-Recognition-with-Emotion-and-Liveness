@@ -29,6 +29,7 @@ from smartattend.common.interfaces import (
     LivenessChecker,
     LivenessResult,
 )
+from smartattend.emotion.inference import apply_neutral_gate, ema_smooth
 
 from .attendance import AttendanceDecider
 from .attendance_db import AttendanceDB
@@ -90,6 +91,8 @@ class Pipeline:
         debug_csv: str | Path | None = None,
         emotion_log_seconds: float = 10.0,
         liveness_smooth_window: int = 1,
+        emotion_ema_alpha: float = 0.50,
+        emotion_neutral_gate: float = 0.12,
     ):
         self.detector = detector
         self.liveness = liveness
@@ -104,7 +107,9 @@ class Pipeline:
         # Recognition quality gate: below either value the face is "unclear", never guessed
         self.min_det_score = min_det_score
         self.min_sharpness = min_sharpness
-        self._emotion_cache: dict[int, EmotionResult] = {}  # last emotion per track, reused on skipped frames
+        self._emotion_cache: dict[int, EmotionResult] = {}  # last emotion per track, reused on skipped frames; .probs holds smoothed distribution
+        self.emotion_ema_alpha = float(emotion_ema_alpha)
+        self.emotion_neutral_gate = float(emotion_neutral_gate)
         self.warnings: list[str] = []  # model-loading problems shown in the GUI (set by build_pipeline)
         self.timings: dict[str, float] = {}  # ms per stage on the last frame, for FPS tuning (section 4.7)
         self._csv = _ScoreLog(debug_csv) if debug_csv else None  # per-face scores for threshold tuning (#22)
@@ -164,7 +169,11 @@ class Pipeline:
 
             t = time.perf_counter()
             if run_emotion or track_id not in self._emotion_cache:
-                self._emotion_cache[track_id] = self.emotion.predict(det.face)
+                raw_emo = self.emotion.predict(det.face)
+                prev_probs = self._emotion_cache[track_id].probs if track_id in self._emotion_cache else None
+                smoothed_probs = ema_smooth(prev_probs, raw_emo.probs, alpha=self.emotion_ema_alpha)
+                label = apply_neutral_gate(smoothed_probs, threshold=self.emotion_neutral_gate)
+                self._emotion_cache[track_id] = EmotionResult(label=label, probs=smoothed_probs)
             timings["emotion"] += _ms_since(t)
 
             result = FaceResult(
@@ -272,6 +281,8 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
         debug_csv=resolve(app["debug_scores_csv"]) if app["debug_scores_csv"] else None,
         emotion_log_seconds=float(app["emotion_log_seconds"]),
         liveness_smooth_window=int(cfg["liveness"].get("smooth_window", 1)),
+        emotion_ema_alpha=float(cfg["emotion"].get("ema_alpha", 0.50)),
+        emotion_neutral_gate=float(cfg["emotion"].get("neutral_gate_threshold", 0.12)),
     )
     pipeline.warnings = models.warnings
     return pipeline
