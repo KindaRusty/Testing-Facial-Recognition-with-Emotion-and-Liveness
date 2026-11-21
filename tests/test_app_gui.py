@@ -58,8 +58,21 @@ def test_bgr_to_qimage_converts_colours(app):
     assert (colour.red(), colour.green(), colour.blue()) == (255, 0, 0)
 
 
-def test_video_thread_emits_frames_and_results(app, monkeypatch):
-    monkeypatch.setattr(video_thread.cv2, "VideoCapture", FakeCapture)
+@pytest.fixture
+def fast_retries(monkeypatch):
+    """No sleeping between failed camera reads, and give up after 2 of them."""
+    monkeypatch.setattr(video_thread, "READ_RETRY_MS", 0)
+    monkeypatch.setattr(video_thread, "MAX_READ_FAILURES", 2)
+
+
+def cameras(*caps):
+    """VideoCapture stand-in that hands out the given fakes in order (the second one is the reopen)."""
+    queue = list(caps)
+    return lambda index: queue.pop(0) if queue else FakeCapture(index, opened=False)
+
+
+def test_video_thread_emits_frames_and_results(app, monkeypatch, fast_retries):
+    monkeypatch.setattr(video_thread.cv2, "VideoCapture", cameras(FakeCapture(0)))
     calls = []
 
     def process(frame_idx, frame):
@@ -261,3 +274,70 @@ def test_caption_bar_fits_a_long_name_and_emotion(app):
     right_end = 20 + text_width + 2 * CAPTION_PADDING - 2
     colour = image.pixelColor(right_end, 100 - CAPTION_HEIGHT // 2)
     assert (colour.red(), colour.green(), colour.blue()) == (76, 175, 80)  # still inside the green bar
+
+
+class DroppingCapture(FakeCapture):
+    """A webcam that fails one read out of three but keeps going."""
+
+    def __init__(self, index, n_frames=6):
+        super().__init__(index, n_frames)
+        self.reads = 0
+
+    def read(self):
+        self.reads += 1
+        if self.reads % 3 == 0 and self.n_frames:
+            return False, None
+        return super().read()
+
+
+def test_video_thread_rides_out_dropped_frames(app, monkeypatch, fast_retries):
+    monkeypatch.setattr(video_thread.cv2, "VideoCapture", cameras(DroppingCapture(0, n_frames=6)))
+    thread = video_thread.VideoThread(0, lambda idx, frame: [idx])
+    received = []
+    thread.frame_ready.connect(lambda image, results, fps: received.append(results))
+    thread.run()
+    assert received == [[i] for i in range(6)]  # every frame arrives despite the dropped reads
+
+
+def test_video_thread_reopens_a_camera_that_stopped(app, monkeypatch, fast_retries):
+    monkeypatch.setattr(video_thread.cv2, "VideoCapture", cameras(FakeCapture(0, n_frames=2), FakeCapture(0, n_frames=3)))
+    thread = video_thread.VideoThread(0, lambda idx, frame: [idx])
+    received, errors = [], []
+    thread.frame_ready.connect(lambda image, results, fps: received.append(results))
+    thread.error.connect(errors.append)
+    thread.run()
+    assert received == [[i] for i in range(5)]  # 2 frames, reopen, 3 more
+    assert errors == ["Camera stopped sending frames."]
+
+
+def test_one_failing_frame_does_not_stop_the_video(app, monkeypatch, fast_retries):
+    monkeypatch.setattr(video_thread.cv2, "VideoCapture", cameras(FakeCapture(0, n_frames=5)))
+
+    def process(frame_idx, frame):
+        if frame_idx == 1:
+            raise RuntimeError("database is locked")
+        return [frame_idx]
+
+    thread = video_thread.VideoThread(0, process)
+    received, errors = [], []
+    thread.frame_ready.connect(lambda image, results, fps: received.append(results))
+    thread.error.connect(errors.append)
+    thread.run()
+    assert received == [[0], [], [2], [3], [4]]  # the bad frame is shown without results
+    assert errors == ["Camera stopped sending frames."]  # no processing error: the video went on
+
+
+def test_video_thread_gives_up_when_every_frame_fails(app, monkeypatch, fast_retries):
+    monkeypatch.setattr(video_thread, "MAX_PROCESS_ERRORS", 3)
+    monkeypatch.setattr(video_thread.cv2, "VideoCapture", cameras(FakeCapture(0, n_frames=10)))
+
+    def process(frame_idx, frame):
+        raise RuntimeError("model broken")
+
+    thread = video_thread.VideoThread(0, process)
+    received, errors = [], []
+    thread.frame_ready.connect(lambda image, results, fps: received.append(results))
+    thread.error.connect(errors.append)
+    thread.run()
+    assert received == [[], []]  # frames 0 and 1; the 3rd failure in a row stops the loop
+    assert len(errors) == 1 and errors[0].startswith("Processing error on every frame")

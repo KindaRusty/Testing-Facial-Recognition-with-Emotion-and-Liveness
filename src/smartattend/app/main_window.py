@@ -6,6 +6,7 @@ Layout: docs/members/TV4_LEADER_INTEGRATION.md section 4.3.
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any, Callable
 
@@ -32,6 +33,8 @@ from .pipeline import FaceResult
 from .registration import DwellTimer, RegistrationSettings
 from .video_thread import ProcessFn, VideoThread
 
+logger = logging.getLogger(__name__)
+
 BUTTON_NAMES = ("Register", "History", "Dashboard", "Export report", "Settings")
 PANEL_WIDTH = 280
 ALERT_THUMB_SIZE = 64
@@ -44,6 +47,7 @@ class MainWindow(QMainWindow):
         # The gallery and database come with the Pipeline; a bare process function (tests) has none
         self.gallery = getattr(process_frame, "gallery", None)
         self.attendance_db = getattr(process_frame, "attendance_db", None)
+        self.gallery_store = getattr(process_frame, "gallery_store", None)  # saves registrations (may be None)
         self.registration = RegistrationSettings.from_config(cfg)
         self.clock: Callable[[], float] = time.monotonic  # replaced in tests
         self._unknown_timer = DwellTimer(float(cfg["app"]["unknown_banner_seconds"]))
@@ -316,7 +320,14 @@ class MainWindow(QMainWindow):
                 return
         # The ID cannot be taken here: the dialog checked it and locks the form while capturing
         self.gallery.enroll(dialog.employee_id, dialog.full_name, embeddings)
-        self.statusBar().showMessage(f"Registered {dialog.full_name} ({dialog.employee_id})", 5000)
+        message = f"Registered {dialog.full_name} ({dialog.employee_id})"
+        if self.gallery_store is not None:
+            try:
+                self.gallery_store.save(dialog.employee_id, dialog.full_name, embeddings)
+            except Exception as exc:  # noqa: BLE001 - recognised for this session even if saving fails
+                logger.exception("Could not save the registration of %s", dialog.employee_id)
+                message += f" - NOT saved for next time ({type(exc).__name__}: {exc})"
+        self.statusBar().showMessage(message, 8000)
         dialog.accept()
 
     def confirm_duplicate(self, label: str) -> bool:

@@ -318,7 +318,10 @@ def test_duplicate_face_is_not_enrolled_unless_confirmed(app):
 
 def test_video_thread_collects_registration_samples(app, monkeypatch):
     """End to end through VideoThread.run() with a fake camera returning good faces."""
-    monkeypatch.setattr(video_thread.cv2, "VideoCapture", lambda i: FakeCapture(n_frames=12))
+    # one camera with 12 frames; when it runs dry the thread reopens it once and gets an empty one
+    cams = [FakeCapture(n_frames=12)]
+    monkeypatch.setattr(video_thread.cv2, "VideoCapture", lambda i: cams.pop(0) if cams else FakeCapture(n_frames=0))
+    monkeypatch.setattr(video_thread, "READ_RETRY_MS", 0)  # no waiting between the retries at the end
     thread = video_thread.VideoThread(0, lambda idx, frame: [face_result(sharp_crop(idx))])
     done, progress = [], []
     thread.registration_done.connect(done.append)

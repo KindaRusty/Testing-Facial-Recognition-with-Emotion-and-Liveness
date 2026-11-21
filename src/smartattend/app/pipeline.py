@@ -130,6 +130,7 @@ class Pipeline:
         # #53: unknown-visitor and spoof-attempt alerts (app/alerts.py); None = off
         self.security = security
         self.last_alerts: list[SecurityAlert] = []
+        self.gallery_store = None  # app/gallery_store.py: saves registrations across restarts (set by build_pipeline)
 
     def _smoothed_liveness(self, track_id: int, live: LivenessResult) -> LivenessResult:
         if self.liveness_smooth_window <= 1:
@@ -270,6 +271,8 @@ class Pipeline:
             self._csv.close()
         if self.attendance_db is not None:
             self.attendance_db.close()
+        if self.gallery_store is not None:
+            self.gallery_store.close()
 
 
 def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
@@ -303,6 +306,20 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
         security=SecurityMonitor(SecuritySettings.from_config(cfg), attendance_db),
     )
     pipeline.warnings = models.warnings
+    # Registrations survive a restart: reload the people saved with this recognition model
+    from .gallery_store import GalleryStore, model_tag
+
+    try:
+        store = GalleryStore(resolve(cfg["paths"]["database"]), model_tag(resolve(rec["weights"]), models.embedder),
+                             metric=rec["metric"], threshold=float(rec["threshold"]))
+        warning = store.load_into(pipeline.gallery)
+        pipeline.gallery_store = store
+        if warning:
+            pipeline.warnings.append(f"Registration: {warning}")
+    except Exception as exc:  # noqa: BLE001 - the app still runs, registrations just are not saved
+        logger.exception("Could not open the saved registrations")
+        pipeline.warnings.append(f"Registration: saved people could not be loaded ({type(exc).__name__}: {exc}); "
+                                 "new registrations last until the app closes")
     return pipeline
 
 
