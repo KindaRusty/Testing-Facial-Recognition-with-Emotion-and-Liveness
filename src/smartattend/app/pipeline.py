@@ -31,6 +31,7 @@ from smartattend.common.interfaces import (
 )
 from smartattend.emotion.inference import apply_neutral_gate, ema_smooth
 
+from .alerts import SecurityAlert, SecurityMonitor, SecuritySettings
 from .attendance import AttendanceDecider
 from .attendance_db import AttendanceDB
 from .gallery import InMemoryGallery
@@ -62,6 +63,8 @@ class FaceResult:
     new_checkin: bool = False  # True only on the frame a check-in was logged for this track
     unclear: bool = False  # crop failed the recognition quality gate: not identified on this frame
     closest: tuple[str, float] | None = None  # (name, score) of the nearest registered person, even if rejected
+    visitor_key: int | None = None  # stranger's visitor number once the security monitor has clustered it (#53)
+    alert: SecurityAlert | None = None  # set only on the frame a security alert was raised for this face (#53)
 
     @property
     def status(self) -> str:
@@ -91,8 +94,10 @@ class Pipeline:
         debug_csv: str | Path | None = None,
         emotion_log_seconds: float = 10.0,
         liveness_smooth_window: int = 1,
+        adaptive_template: bool = False,
         emotion_ema_alpha: float = 0.50,
         emotion_neutral_gate: float = 0.12,
+        security: SecurityMonitor | None = None,
     ):
         self.detector = detector
         self.liveness = liveness
@@ -120,6 +125,11 @@ class Pipeline:
         # kept here, per track, because one checker sees every face in the frame. 1 = off
         self.liveness_smooth_window = max(1, int(liveness_smooth_window))
         self._live_scores: dict[int, deque[float]] = {}
+        # #16 B: recognition.adaptive_template - identified REAL faces refine that person's template
+        self.adaptive_template = bool(adaptive_template)
+        # #53: unknown-visitor and spoof-attempt alerts (app/alerts.py); None = off
+        self.security = security
+        self.last_alerts: list[SecurityAlert] = []
 
     def _smoothed_liveness(self, track_id: int, live: LivenessResult) -> LivenessResult:
         if self.liveness_smooth_window <= 1:
@@ -143,6 +153,8 @@ class Pipeline:
             self._live_scores.pop(track_id, None)
             if self.attendance is not None:
                 self.attendance.forget(track_id)
+        if self.security is not None:
+            self.security.forget(self.tracker.removed)
 
         now = self.clock()
         run_emotion = frame_idx % self.emotion_every_n == 0
@@ -192,11 +204,15 @@ class Pipeline:
             )
             if self.attendance is not None:
                 self._decide_attendance(result, now)
+            if self.adaptive_template and not unclear and result.employee_id is not None:
+                self.gallery.adapt(result.employee_id, embedding)  # #16 B: only REAL faces reach this line
             self._log_emotion(result, now)
             if self._csv is not None:
                 self._csv.write(now, result, ranked, sharpness)
             results.append(result)
 
+        if self.security is not None:  # after attendance, so "unknown" is the track's voted label, not one frame
+            self.last_alerts = self.security.update(results, frame_bgr, now)
         self.timings = timings
         return results
 
@@ -281,8 +297,10 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
         debug_csv=resolve(app["debug_scores_csv"]) if app["debug_scores_csv"] else None,
         emotion_log_seconds=float(app["emotion_log_seconds"]),
         liveness_smooth_window=int(cfg["liveness"].get("smooth_window", 1)),
+        adaptive_template=bool(rec.get("adaptive_template", False)),
         emotion_ema_alpha=float(cfg["emotion"].get("ema_alpha", 0.50)),
         emotion_neutral_gate=float(cfg["emotion"].get("neutral_gate_threshold", 0.12)),
+        security=SecurityMonitor(SecuritySettings.from_config(cfg), attendance_db),
     )
     pipeline.warnings = models.warnings
     return pipeline

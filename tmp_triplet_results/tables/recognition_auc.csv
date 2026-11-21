@@ -1,4 +1,0 @@
-model,pairs_file,n_pairs,metric,auc,eer,tpr_at_fpr1,thr_eer,thr_fpr1,input_size,weights
-triplet-smoke,dev_pairs_val.txt,500,cosine,0.5175,0.49204,0.01569,0.80242,0.94815,64,triplet_best.pth
-triplet-smoke,dev_pairs_val.txt,500,euclidean,0.5175,0.49204,0.01569,0.62862,0.32203,64,triplet_best.pth
-triplet-smoke,dev_pairs_val.txt,500,euclidean_raw,0.5184,0.48599,0.01569,2.11373,1.1384,64,triplet_best.pth

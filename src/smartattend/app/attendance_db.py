@@ -4,7 +4,8 @@ The file is shared with Hung's FaceDatabase, which owns `employees` and `embeddi
 - attendance:     one row per check-in (written by the pipeline);
 - emotion_log:    an identified employee's emotion, at most one row per `app.emotion_log_seconds`
                   (written by the pipeline; read by Bui Tien Hung's trend dashboard, #41);
-- unknown_events: unknown visitors and spoof attempts (Kien's innovation, #53).
+- unknown_events: unknown visitors and spoof attempts (Kien's innovation, #53; written by app/alerts.py,
+                  read by the History window and the Excel report).
 `employee_id` is the employee code ("EMP001") that the gallery returns; no foreign key yet.
 Timestamps are local "YYYY-MM-DD HH:MM:SS", so they sort and compare as text.
 The pipeline writes from the video thread and the window reads from the GUI thread,
@@ -105,6 +106,22 @@ class AttendanceDB:
         )
         return [(datetime.strptime(ts, TIME_FORMAT), employee_id) for ts, employee_id in rows]
 
+    def attendance_between(
+        self, start: datetime, end: datetime
+    ) -> list[tuple[datetime, str, float | None, float | None, str | None]]:
+        """(timestamp, employee_id, match_score, liveness_score, emotion) with start <= timestamp < end, oldest first."""
+        rows = self._query(
+            "SELECT timestamp, employee_id, match_score, liveness_score, emotion FROM attendance "
+            "WHERE timestamp >= ? AND timestamp < ? ORDER BY timestamp, id",
+            (_fmt(start), _fmt(end)),
+        )
+        return [(datetime.strptime(ts, TIME_FORMAT), *rest) for ts, *rest in rows]
+
+    def first_checkins(self) -> dict[str, datetime]:
+        """Each employee's first check-in ever (the report treats them as expected from that day on)."""
+        rows = self._query("SELECT employee_id, MIN(timestamp) FROM attendance GROUP BY employee_id")
+        return {employee_id: datetime.strptime(ts, TIME_FORMAT) for employee_id, ts in rows}
+
     # ---- emotion log (Bui Tien Hung's innovation, #41) -----------------------------------
 
     def log_emotion(
@@ -151,6 +168,19 @@ class AttendanceDB:
             "INSERT INTO unknown_events (visitor_key, timestamp, event_type, snapshot_path) VALUES (?, ?, ?, ?)",
             (int(visitor_key), _fmt(timestamp), event_type, str(snapshot_path) if snapshot_path else None),
         )
+
+    def unknown_events_between(self, start: datetime, end: datetime) -> list[tuple[datetime, str, int, str | None]]:
+        """(timestamp, event_type, visitor_key, snapshot_path) with start <= timestamp < end, oldest first."""
+        rows = self._query(
+            "SELECT timestamp, event_type, visitor_key, snapshot_path FROM unknown_events "
+            "WHERE timestamp >= ? AND timestamp < ? ORDER BY timestamp, id",
+            (_fmt(start), _fmt(end)),
+        )
+        return [(datetime.strptime(ts, TIME_FORMAT), *rest) for ts, *rest in rows]
+
+    def max_visitor_key(self) -> int:
+        [(key,)] = self._query("SELECT MAX(visitor_key) FROM unknown_events")
+        return int(key or 0)
 
     def close(self) -> None:
         with self._lock:

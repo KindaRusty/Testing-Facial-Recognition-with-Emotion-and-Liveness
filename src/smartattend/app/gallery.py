@@ -4,6 +4,9 @@ Every registration sample is kept (no averaging): a person's score is the mean o
 best sample scores, so one frontal sample is not blurred by the head-turn samples. A match also
 needs a `min_margin` lead over the second-best person, so a face cannot flip between two
 look-alike employees. The video thread calls identify() while the GUI thread enrolls, hence the lock.
+
+Adaptive template (issue #16 B): adapt() keeps one extra, slowly updated sample per person that
+follows appearance changes (hat, glasses, lighting). It is just one more sample for the top_k score.
 """
 
 from __future__ import annotations
@@ -13,6 +16,11 @@ import threading
 import numpy as np
 
 from smartattend.common.metrics import l2_normalize, similarity_score
+
+# Adaptive template (#16 B): template <- normalize(ALPHA * template + (1 - ALPHA) * new_embedding),
+# only when the face is identified as that person with score >= threshold + MARGIN.
+ADAPT_ALPHA = 0.9
+ADAPT_MARGIN = 0.1
 
 
 class InMemoryGallery:
@@ -25,12 +33,18 @@ class InMemoryGallery:
         self.min_margin = float(min_margin)
         self._people: dict[str, tuple[str, np.ndarray]] = {}  # employee_id -> (name, (n_samples, dim))
         self._lock = threading.Lock()
+        self._adapted: set[str] = set()  # people whose LAST sample row is the adaptive template
 
     def __len__(self) -> int:
         return len(self._people)
 
     def __contains__(self, employee_id: object) -> bool:
         return employee_id in self._people
+
+    def employees(self) -> dict[str, str]:
+        """employee_id -> name of everyone registered (for the attendance report, #53)."""
+        with self._lock:
+            return {employee_id: name for employee_id, (name, _) in self._people.items()}
 
     def name_of(self, employee_id: str) -> str | None:
         person = self._people.get(employee_id)
@@ -79,3 +93,30 @@ class InMemoryGallery:
         if not embeddings:
             return None
         return self.identify(l2_normalize(np.mean(np.stack(embeddings), axis=0)))[0]
+
+    def adapt(self, employee_id: str, embedding: np.ndarray, alpha: float = ADAPT_ALPHA,
+              margin: float = ADAPT_MARGIN) -> bool:
+        """Blend a confident login into this person's adaptive template (issue #16 B).
+
+        Call only for a REAL face (the pipeline never reaches here for SPOOF). Updates only if the face
+        is identified as `employee_id` by the normal rule (threshold + min_margin) with a score of at
+        least threshold + margin. The first update adds one extra sample (the mean of the registration
+        samples, blended); later updates move that same sample. Returns True if it was updated.
+        """
+        emb = l2_normalize(np.asarray(embedding, dtype=np.float32).reshape(-1))
+        winner, _, score = self.identify(emb)
+        if winner != employee_id or score is None or score < self.min_score + margin:
+            return False
+        with self._lock:
+            person = self._people.get(employee_id)
+            if person is None:
+                return False
+            name, samples = person
+            if employee_id in self._adapted:
+                template, samples = samples[-1], samples[:-1]
+            else:
+                template = l2_normalize(samples.mean(axis=0))
+            template = l2_normalize(alpha * template + (1.0 - alpha) * emb).astype(np.float32)
+            self._people[employee_id] = (name, np.vstack([samples, template[None, :]]))
+            self._adapted.add(employee_id)
+        return True

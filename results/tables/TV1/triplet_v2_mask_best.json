@@ -1,0 +1,19 @@
+{
+  "backbone": "resnet18",
+  "emb_dim": 512,
+  "input_size": 64,
+  "remove_maxpool": true,
+  "run_name": "triplet_v2_mask",
+  "lr": 3e-05,
+  "batch_size": 128,
+  "epochs": 3,
+  "augmentation": "flip+crop+jitter+mask0.5",
+  "seed": 42,
+  "best_epoch": 1,
+  "loss": "triplet_m0.3",
+  "optimizer": "adam",
+  "margin": 0.3,
+  "p": 32,
+  "k": 4,
+  "dev_auc": 0.98474
+}

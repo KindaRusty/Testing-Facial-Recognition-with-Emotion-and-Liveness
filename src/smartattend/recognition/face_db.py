@@ -10,6 +10,9 @@ ROC evaluation uses, so a threshold chosen from recognition_auc.csv works here.
 recognition_auc.csv: a cosine similarity (accept if >= threshold) or a euclidean
 distance (accept if <= threshold). Scores returned by identify() are always
 "higher = more similar" (euclidean is a negative distance).
+
+Adaptive template (issue #16, scenario B): update_template() blends a confident, live
+login into the stored template, so the template follows slow appearance changes.
 """
 
 from __future__ import annotations
@@ -22,6 +25,11 @@ import numpy as np
 
 from smartattend.common.interfaces import EMBEDDING_DIM
 from smartattend.common.metrics import l2_normalize, similarity_score
+
+# Adaptive template (#16 B): template <- normalize(ALPHA * template + (1 - ALPHA) * new_embedding),
+# applied only when score >= threshold + UPDATE_MARGIN and liveness is REAL.
+TEMPLATE_ALPHA = 0.9
+UPDATE_MARGIN = 0.1
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS employees (
@@ -153,6 +161,41 @@ class FaceDatabase:
         template = self._template(self._stack(embeddings))
         code, _ = self.identify(template)
         return code
+
+    def update_template(
+        self,
+        employee_code: str,
+        embedding: np.ndarray,
+        is_real: bool,
+        alpha: float = TEMPLATE_ALPHA,
+        margin: float = UPDATE_MARGIN,
+    ) -> bool:
+        """Blend a new login embedding into the employee's template (adaptive template, #16 B).
+
+        Updates only when liveness is REAL and the score is at least threshold + margin on the
+        "higher = more similar" scale, so a spoof or a borderline match never changes the
+        template. Returns True if the template was updated.
+        """
+        if not is_real:
+            return False
+        emb = self._stack([embedding])[0]
+        with self._lock:
+            if employee_code not in self._codes:
+                return False
+            idx = self._codes.index(employee_code)
+            old = self._templates[idx]
+            score = float(similarity_score(old[None, :], emb[None, :], self.metric)[0])
+            if score < self._min_score + margin:
+                return False
+            new = l2_normalize(alpha * old + (1.0 - alpha) * emb).astype(np.float32)
+            with self._conn:
+                self._conn.execute(
+                    "UPDATE embeddings SET vector = ? WHERE is_template = 1 AND employee_id = "
+                    "(SELECT id FROM employees WHERE employee_code = ?)",
+                    (new.tobytes(), employee_code),
+                )
+            self._reload()
+            return True
 
     # ------------------------------------------------------------------ #
     def delete(self, employee_code: str) -> bool:

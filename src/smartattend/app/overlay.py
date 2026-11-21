@@ -32,7 +32,10 @@ EMOTION_ICON_SIZE = 36
 def caption(face: FaceResult) -> str:
     if face.status == "spoof":
         return "SPOOF"
-    return f"{face.name} | REAL | {face.emotion.label}" if face.emotion else f"{face.name} | REAL"
+    name = face.name
+    if face.status == "unknown" and face.visitor_key is not None:  # clustered stranger (#53)
+        name = f"Visitor #{face.visitor_key}"
+    return f"{name} | REAL | {face.emotion.label}" if face.emotion else f"{name} | REAL"
 
 
 def draw_faces(image: QImage, results: list[FaceResult]) -> None:

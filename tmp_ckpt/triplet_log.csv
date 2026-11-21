@@ -1,2 +1,0 @@
-epoch,train_loss,d_ap,d_an,violating,dev_auc,lr,seconds
-1,0.76908,1.5321,1.0630,1.0000,0.49869,0.000300,3
