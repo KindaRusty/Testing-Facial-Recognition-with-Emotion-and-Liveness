@@ -67,7 +67,7 @@ def main() -> None:
         raise SystemExit(f"No person folders under {root} (see the layout at the top of this script).")
 
     detector = MediaPipeFaceDetector.from_config(cfg)
-    embedder = TorchFaceEmbedder(resolve(rec["weights"]), cfg=cfg, device="cpu")
+    embedder = TorchFaceEmbedder(weights_path=resolve(rec["weights"]))
     settings = dict(threshold=args.threshold, metric=rec["metric"], top_k=int(rec["top_k"]),
                     min_margin=float(rec["min_margin"]))
     rows = []
