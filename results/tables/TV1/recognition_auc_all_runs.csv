@@ -17,3 +17,6 @@ triplet_v4,verification_pairs_val.txt,8805,euclidean_raw,0.89892,0.18081,0.36547
 arcface_v1,verification_pairs_val.txt,8805,cosine,0.93356,0.1389,0.57381,0.12028,0.27424,64,arcface_v1_best.pth
 arcface_v1,verification_pairs_val.txt,8805,euclidean,0.93356,0.1389,0.57381,1.32644,1.20479,64,arcface_v1_best.pth
 arcface_v1,verification_pairs_val.txt,8805,euclidean_raw,0.67817,0.38467,0.10406,7.93676,5.69083,64,arcface_v1_best.pth
+triplet_v4_mask,verification_pairs_val.txt,8805,cosine,0.96305,0.09574,0.6,0.16652,0.33507,64,triplet_v4_mask_best.pth
+triplet_v4_mask,verification_pairs_val.txt,8805,euclidean,0.96305,0.09574,0.6,1.29111,1.15319,64,triplet_v4_mask_best.pth
+triplet_v4_mask,verification_pairs_val.txt,8805,euclidean_raw,0.881,0.20182,0.2934,38.89378,32.59231,64,triplet_v4_mask_best.pth
