@@ -1,6 +1,6 @@
 # Webcam threshold test (issue #22)
 
-**Goal:** choose `recognition.threshold` for the demo model (triplet v4, cosine) using real webcam attempts, and compare it with the threshold chosen on the dataset ROC (FPR = 1%: **0.3611**).
+**Goal:** choose `recognition.threshold` for the demo model (triplet v4 mask, cosine) using real webcam attempts, and compare it with the threshold chosen on the dataset ROC (FPR = 1%: **0.33507**).
 
 **Time:** about 10 minutes per person, on your own laptop and webcam.
 **Privacy:** only embeddings are saved, never face images.
@@ -42,14 +42,14 @@ Check that it is there:
 dir scripts\webcam_threshold_test.py
 ```
 
-### Step 3. Download the model (triplet v4) from Google Drive
+### Step 3. Download the model (triplet v4 mask) from Google Drive
 
 You need **two files**, both in the same Drive folder (.../weights/recognition):
 
 | File | What it is |
 |---|---|
-| `triplet_v4_best.pth` | the model weights |
-| `triplet_v4_best.json` | the model settings. The program refuses to run without it |
+| `triplet_v4_mask_best.pth` | the model weights |
+| `triplet_v4_mask_best.json` | the model settings. The program refuses to run without it |
 
 Where they are on Drive:
 
@@ -60,11 +60,11 @@ My Drive  >  smartattend_tv1  >  weights  >  recognition
 How to download:
 
 1. Open Google Drive in your browser and go to the folder above.
-2. Click `triplet_v4_best.pth`, then hold Ctrl and click `triplet_v4_best.json`.
+2. Click `triplet_v4_mask_best.pth`, then hold Ctrl and click `triplet_v4_mask_best.json`.
 3. Right-click, choose **Download**. If Drive gives you a `.zip`, unzip it.
 4. If you cannot see the folder, ask Hung to share `smartattend_tv1` with you.
 
-Everyone must use **exactly these files**, otherwise the results cannot be compared. If your browser renamed a file (for example `triplet_v4_best (1).pth`), rename it back.
+Everyone must use **exactly these files**, otherwise the results cannot be compared. If your browser renamed a file (for example `triplet_v4_mask_best (1).pth`), rename it back.
 
 ### Step 4. Put the model in the project
 
@@ -74,7 +74,7 @@ Create a folder for the weights inside the repo and move both files into it:
 mkdir weights\recognition
 ```
 
-Move `triplet_v4_best.pth` and `triplet_v4_best.json` from your Downloads folder into this new `weights\recognition` folder (drag and drop in File Explorer is fine). Check:
+Move `triplet_v4_mask_best.pth` and `triplet_v4_mask_best.json` from your Downloads folder into this new `weights\recognition` folder (drag and drop in File Explorer is fine). Check:
 
 ```powershell
 dir weights\recognition
@@ -83,8 +83,8 @@ dir weights\recognition
 You must see both files:
 
 ```
-triplet_v4_best.json
-triplet_v4_best.pth
+triplet_v4_mask_best.json
+triplet_v4_mask_best.pth
 ```
 
 **Do not commit these files to git.** They stay on Drive.
@@ -96,7 +96,7 @@ First choose your **code**: a short name with no spaces, for example your first 
 Command (replace `minh` with your code):
 
 ```powershell
-python scripts/webcam_threshold_test.py enroll --code minh --weights weights\recognition\triplet_v4_best.pth
+python scripts/webcam_threshold_test.py enroll --code minh --weights weights\recognition\triplet_v4_mask_best.pth
 ```
 
 A window with your webcam opens:
@@ -121,7 +121,7 @@ Saved 5 embeddings (0 no-face presses) -> results\webcam_test\enroll\minh.npz
 Same command, with `attempts` instead of `enroll`:
 
 ```powershell
-python scripts/webcam_threshold_test.py attempts --code minh --weights weights\recognition\triplet_v4_best.pth
+python scripts/webcam_threshold_test.py attempts --code minh --weights weights\recognition\triplet_v4_mask_best.pth
 ```
 
 Each SPACE press is one attempt, and the window closes after 20. Make them realistic:
@@ -155,7 +155,7 @@ That is all you have to do. Part 2 is for the person who runs the analysis.
 2. Run:
 
 ```powershell
-python scripts/webcam_threshold_test.py analyze --threshold 0.3611
+python scripts/webcam_threshold_test.py analyze --threshold 0.33507
 ```
 
 It needs at least 2 enrolled people. It does not need a webcam. Optional: `--max-far 0.01` sets the allowed wrong + unknown-accepted rate (default 1%).
@@ -183,14 +183,14 @@ Limits to mention in the report:
 
 - The unknown test only has the other enrolled members' templates (for example 3), so it understates the rate for a larger company database.
 - With about 80 attempts, 1% is less than one event, so "within 1%" really means "zero bad accepts".
-- The printed "lowest threshold" line is a **floor**. If 0.3611 already gives zero wrong and unknown accepts, keep it. Otherwise raise it to that value or higher.
+- The printed "lowest threshold" line is a **floor**. If 0.33507 already gives zero wrong and unknown accepts, keep it. Otherwise raise it to that value or higher.
 
 ### Commit the result
 
 Set `recognition.threshold` in `configs/config.yaml` and write the source in the commit message:
 
 ```
-recognition.threshold = <value> (triplet_v4 cosine; dataset FPR 1% = 0.3611; webcam test: X% correct, Y% wrong, Z% unknown accepted over N attempts)
+recognition.threshold = <value> (triplet_v4_mask cosine; dataset FPR 1% = 0.33507; webcam test: X% correct, Y% wrong, Z% unknown accepted over N attempts)
 ```
 
 Keep `results/webcam_test/` for the report (the CSV and the figure are the evidence).
@@ -202,7 +202,7 @@ Keep `results/webcam_test/` for the report (the CSV and the figure are the evide
 | Problem | Fix |
 |---|---|
 | `Recognition weights not found` | The `--weights` path is wrong. Run `dir weights\recognition` and use the exact file name you see. |
-| `... .json is missing` | Put `triplet_v4_best.json` in the same folder as the `.pth`. |
+| `... .json is missing` | Put `triplet_v4_mask_best.json` in the same folder as the `.pth`. |
 | `Nothing captured, nothing saved.` | Q was pressed or the window was closed before any shot. Run again, click the video window first, then press SPACE. |
 | SPACE does nothing | The video window does not have focus. Click on it. |
 | `NO FACE detected` | Move closer (faces under 60 px are ignored), face the camera, add light. |

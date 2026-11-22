@@ -10,9 +10,9 @@ result files can be merged into one folder before analysing:
 Only embeddings are saved, never face images (same privacy rule as face_db.py).
 
 Examples (run from the repository root):
-    python scripts/webcam_threshold_test.py enroll   --code hung --weights weights/recognition/triplet_v4_best.pth
-    python scripts/webcam_threshold_test.py attempts --code hung --weights weights/recognition/triplet_v4_best.pth
-    python scripts/webcam_threshold_test.py analyze  --threshold 0.3611
+    python scripts/webcam_threshold_test.py enroll   --code hung --weights weights/recognition/triplet_v4_mask_best.pth
+    python scripts/webcam_threshold_test.py attempts --code hung --weights weights/recognition/triplet_v4_mask_best.pth
+    python scripts/webcam_threshold_test.py analyze  --threshold 0.33507
 
 How the three rates are measured
     correct match   : best template is the right person AND score >= threshold
