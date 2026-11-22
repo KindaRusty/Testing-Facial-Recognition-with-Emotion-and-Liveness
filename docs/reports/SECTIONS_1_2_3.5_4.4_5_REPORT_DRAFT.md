@@ -3,9 +3,9 @@
 **Author:** Nguyễn Thành Kiên (TV4: Integration, PM and report editing)
 **Issue:** #55 (draft Sat 14 Nov, final Tue 24 Nov)
 **Page budget:** 1 Introduction 0.5 p · 2 System Framework 1.25 p · 3.5 UI & Integration 0.75 p · 4.4 System Performance 0.25 p · 5 Conclusion 0.25 p
-**Source evidence:** [`results/tables/system_performance.csv`](../../results/tables/system_performance.csv) (from `scripts/benchmark_pipeline.py`), [`results/tables/TV1/week2/recognition_auc.csv`](../../results/tables/TV1/week2/recognition_auc.csv), [`results/tables/emotion_results.csv`](../../results/tables/emotion_results.csv), [`configs/config.yaml`](../../configs/config.yaml), [`docs/SYSTEM_TEST_PLAN.md`](../SYSTEM_TEST_PLAN.md)
+**Source evidence:** [`results/tables/system_performance.csv`](../../results/tables/system_performance.csv) (from `scripts/benchmark_pipeline.py`), [`results/tables/TV1/recognition_auc.csv`](../../results/tables/TV1/recognition_auc.csv), [`results/tables/emotion_results.csv`](../../results/tables/emotion_results.csv), [`configs/config.yaml`](../../configs/config.yaml), [`docs/SYSTEM_TEST_PLAN.md`](../SYSTEM_TEST_PLAN.md)
 
-> Items marked **[TODO]** need a number or a result that does not exist yet (webcam threshold #22, ArcFace #23, the Milestone 2 system test and the GUI screenshot). Every other number traces back to the files above or to [`results/tables/liveness_eval.csv`](../../results/tables/liveness_eval.csv).
+> Items marked **[TODO]** need a number or a result that does not exist yet (webcam threshold #22, the Milestone 2 system test and the GUI screenshot). Every other number traces back to the files above or to [`results/tables/liveness_eval.csv`](../../results/tables/liveness_eval.csv).
 
 ---
 
@@ -64,7 +64,7 @@ A model loader (`app/models_loader.py`) picks the real model for each module who
 
 Recognition is a verification problem, so an identity is accepted only when three conditions hold:
 
-1. **Similarity threshold.** The cosine score is at least the threshold. The threshold is 0.3611, the operating point at FPR = 1 % on `verification_pairs_val` for the chosen model (triplet_v4, AUC 0.9648). [TODO: final value after the webcam threshold test, #22]
+1. **Similarity threshold.** The cosine score is at least the threshold. The threshold is 0.335, the operating point at FPR = 1 % on `verification_pairs_val` for the deployed model, triplet_v4_mask (the best triplet model, triplet_v4 with AUC 0.9648, fine-tuned with synthetic face masks; AUC 0.9630, TPR 0.600 at FPR = 1 %). [TODO: final value after the webcam threshold test, #22]
 2. **Per-sample matching.** Each employee keeps all 8 registration embeddings, not only their mean. The person's score is the mean of their two best samples (`top_k: 2`), which tolerates small head turns.
 3. **Margin and quality.** The best person must beat the second-best by at least 0.05 (`min_margin`). Crops with a low detector score (< 0.7) or a blurry crop (Laplacian variance ≤ 40) are shown as "Face unclear" instead of being guessed.
 
@@ -121,6 +121,6 @@ Recognition is the most expensive stage, followed by liveness: both run on every
 
 ## 5. Conclusion & Future Work
 
-SmartAttend shows that a complete attendance system can be built from models a small team trains itself and still run in real time on a laptop CPU. The triplet-loss embedding reached an AUC of 0.9615 on the verification pairs [TODO: update if ArcFace wins, #23], the fine-tuned ResNet-18 reached 66.69 % accuracy on FER-2013, and the liveness model (MobileNetV3-Small fine-tuned on a CelebA-Spoof subset and our own recordings) reached an ACER of 1.2 % on the team member held out from training (APCER 2.4 %, BPCER 0 %) and 16.2 % on the CelebA-Spoof test subset. The integrated pipeline runs at 33 FPS with one face and 14 FPS with two faces. Placing liveness before recognition, and requiring several consecutive live frames and a majority identity vote before logging, turns individually imperfect models into a check-in decision that is hard to fool with a single frame.
+SmartAttend shows that a complete attendance system can be built from models a small team trains itself and still run in real time on a laptop CPU. The triplet-loss embedding reached the best AUC of the three losses on the verification pairs (0.9648, against 0.9507 for Softmax and 0.9336 for ArcFace) and kept 0.9630 after the masked fine-tune that the application uses, the fine-tuned ResNet-18 reached 66.69 % accuracy on FER-2013, and the liveness model (MobileNetV3-Small fine-tuned on a CelebA-Spoof subset and our own recordings) reached an ACER of 1.2 % on the team member held out from training (APCER 2.4 %, BPCER 0 %) and 16.2 % on the CelebA-Spoof test subset. The integrated pipeline runs at 33 FPS with one face and 14 FPS with two faces. Placing liveness before recognition, and requiring several consecutive live frames and a majority identity vote before logging, turns individually imperfect models into a check-in decision that is hard to fool with a single frame.
 
 The main limitations are the domain gap between the training datasets and our own webcam, and a small number of test subjects (Section 4.5). Future work: (1) collect webcam data from more people and lighting conditions to re-tune the recognition threshold; (2) defend against video-replay attacks with challenge-response liveness (blink or head turn); (3) move inference to a GPU or a quantised model to support several cameras.
