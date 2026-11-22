@@ -5,8 +5,11 @@ TV4 plan section 5. The pipeline calls `update(results, frame_bgr, now)` once pe
 Unknown visitors
     A track is a stranger once its face stays REAL and unmatched ("unknown", not "Face unclear") for
     `unknown_alert_seconds`. Its embeddings over that time are averaged and compared with the
-    visitors seen before, using the same metric and threshold as the face gallery: a match reuses
-    that visitor's `visitor_key`, otherwise a new key is created. So one stranger standing in front
+    visitors seen before (same metric as the face gallery, threshold `app.visitor_threshold`): a match
+    reuses that visitor's `visitor_key`, otherwise a new key is created. The visitor threshold is
+    stricter than recognition.threshold because it compares averaged webcam embeddings, which are
+    far more alike than single dataset frames: at the recognition threshold (0.335) four different
+    team members were merged into one visitor, at 0.70 none were (12 visits, 4 people). So one stranger standing in front
     of the camera for a minute (or leaving and coming back) is one visitor, not 900 events.
     A visitor raises at most one alert per `visitor_alert_cooldown_seconds`.
 
@@ -87,7 +90,7 @@ class _TrackState:
 @dataclass
 class SecuritySettings:
     metric: str = "cosine"
-    threshold: float = 0.45  # same value as recognition.threshold
+    threshold: float = 0.45  # app.visitor_threshold (falls back to recognition.threshold)
     unknown_alert_seconds: float = 3.0
     spoof_alert_seconds: float = 1.5
     visitor_alert_cooldown_seconds: float = 300.0
@@ -101,7 +104,7 @@ class SecuritySettings:
         snapshot_dir = app.get("security_snapshot_dir", "app_data/unknown")
         return cls(
             metric=rec["metric"],
-            threshold=float(rec["threshold"]),
+            threshold=float(app.get("visitor_threshold", rec["threshold"])),
             unknown_alert_seconds=float(app.get("unknown_alert_seconds", 3.0)),
             spoof_alert_seconds=float(app.get("spoof_alert_seconds", 1.5)),
             visitor_alert_cooldown_seconds=float(app.get("visitor_alert_cooldown_seconds", 300.0)),

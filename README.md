@@ -32,7 +32,7 @@ Team planning documents (in Vietnamese) live in [`docs/`](docs/):
 | Git workflow and module interfaces | [`docs/03_QUY_UOC_VA_INTERFACE.md`](docs/03_QUY_UOC_VA_INTERFACE.md) |
 | Report, demo video, submission | [`docs/04_REPORT_VIDEO_NOP_BAI.md`](docs/04_REPORT_VIDEO_NOP_BAI.md) |
 | End-to-end system test plan | [`docs/SYSTEM_TEST_PLAN.md`](docs/SYSTEM_TEST_PLAN.md) |
-| Group report (single file) and who writes what | [`docs/reports/GROUP_REPORT.md`](docs/reports/GROUP_REPORT.md), [`docs/05_PHAN_CONG_REPORT.md`](docs/05_PHAN_CONG_REPORT.md) |
+| Group report (Word file the team fills in) and who writes what | [`docs/reports/SmartAttend_Group_Report_DRAFT.docx`](docs/reports/SmartAttend_Group_Report_DRAFT.docx), [`docs/05_PHAN_CONG_REPORT.md`](docs/05_PHAN_CONG_REPORT.md) |
 | Per-member task plans | [`docs/members/`](docs/members/) |
 
 ## Quick start

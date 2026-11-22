@@ -65,6 +65,9 @@ app:                  # Member 4 - pipeline integration + GUI
   unknown_banner_seconds: 2         # show the "Unknown person" banner after an unmatched REAL face stays this long
   # Security alerts (Kien's innovation, #53; app/alerts.py)
   unknown_alert_seconds: 3          # an unmatched REAL face this long becomes a visitor (clustered by embedding) -> alert
+  visitor_threshold: 0.70           # cosine between visitors' mean embeddings to call them the same visitor. Stricter than
+                                    # recognition.threshold: at 0.335 four team members merged into one visitor; at 0.70 none
+                                    # (same-person centroids 0.83 mean / 0.66 min, different-person 0.52 mean / 0.68 max)
   spoof_alert_seconds: 1.5          # a face SPOOF this long -> spoof_attempt alert
   visitor_alert_cooldown_seconds: 300  # the same visitor raises at most one alert per N seconds
   spoof_alert_cooldown_seconds: 30  # at most one spoof_attempt alert per N seconds

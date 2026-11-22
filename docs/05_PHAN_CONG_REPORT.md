@@ -1,18 +1,23 @@
 # 05 — Phân công viết Group Report (bản cuối)
 
-> **File duy nhất của report:** [`docs/reports/GROUP_REPORT.md`](reports/GROUP_REPORT.md). Ba file `*_REPORT_DRAFT.md` cũ đã được ghép và cắt gọn vào đây, **không sửa ở file cũ nữa**.
-> **Giới hạn:** ≤ 12 trang ⇒ khoảng **4.300 từ chữ** + 6 bảng + 4 hình. Mỗi mục có **ngân sách từ** riêng (ghi ngay dưới tiêu đề mục trong file, dạng `<!-- Tên · budget N words -->`). Bảng, chú thích hình và References không tính vào ngân sách.
-> **Hạn nộp mục của mình:** **T3 24/11, 23:59**. Kiên ghép và xuất Word/PDF ngày T4 25/11, cả nhóm đọc chéo T5 26/11 (#64), nộp T7 28/11 (#57).
+> **Bản chính của report:** [`docs/reports/SmartAttend_Group_Report_DRAFT.docx`](reports/SmartAttend_Group_Report_DRAFT.docx), bản Word, cả nhóm điền trực tiếp vào đây. `GROUP_REPORT.md` và ba file `*_REPORT_DRAFT.md` là bản cũ, **không sửa nữa**.
+> **Giới hạn:** ≤ 12 trang ⇒ khoảng **4.300 từ chữ** + 6 bảng + 4 hình. Mỗi mục có **ngân sách từ** riêng (ở bảng mục 2 và trong khung vàng của mục đó). Bảng, chú thích hình và References không tính vào ngân sách.
+> **Hạn nộp mục của mình:** **T3 24/11, 23:59**. Kiên ghép và xuất PDF ngày T4 25/11, cả nhóm đọc chéo T5 26/11 (#64), nộp T7 28/11 (#57).
 
 ---
 
 ## 1. Cách nộp phần của mình
 
-1. `git pull origin dev`, tạo nhánh `report/<tên>` (ví dụ `report/hung-3.2`).
-2. Mở `docs/reports/GROUP_REPORT.md`, **chỉ sửa trong mục của mình**: thay khối `[TODO (Tên): ...]` bằng nội dung thật. Không sửa mục của người khác. Thấy lỗi ở mục khác thì ghi vào issue của người đó.
-3. Chạy lệnh đếm từ (mục 5) để kiểm tra ngân sách.
-4. Tạo PR vào `dev`, gắn issue của mình (#66, #67, #68, #55), tag Kiên review.
-5. Không dùng git: gửi Kiên đoạn văn bản, ghi rõ mục nào, trước hạn trên.
+Kiên đưa file `.docx` lên Google Drive hoặc OneDrive (thư mục `report/` của nhóm) và gửi link chỉnh sửa. Từ lúc đó **chỉ sửa trên bản online**, không sửa file trong repo, để mọi người không ghi đè nhau.
+
+1. Tìm **khung vàng "CẦN ĐIỀN"** có tên mình. Viết nội dung ngay **dưới** khung, theo checklist ☐ trong khung.
+2. Tìm các chữ **[TODO (Tên): ...]** tô vàng có tên mình: điền số liệu hoặc xác nhận, rồi xoá phần tô vàng.
+3. **Chỉ sửa trong mục của mình.** Thấy lỗi ở mục khác thì để comment (Insert → Comment) cho người đó, không tự sửa.
+4. Kiểm tra số từ: bôi đen phần chữ của mục mình (không tính bảng) → **Review → Word Count**. Phải nằm trong ngân sách.
+5. Xong thì **xoá khung vàng** của mục mình và nhắn nhóm: "Xong mục X".
+6. Hình: chèn vào đúng khung xám có tên hình đó, xoá khung xám, giữ dòng chú thích "Figure N." bên dưới.
+
+Kiên tải bản cuối về repo (thay file `.docx` này) sau khi nộp, để lưu lại trong git.
 
 ---
 
@@ -99,7 +104,7 @@ Tiêu chí chấm nhấn mạnh **"quality of explanation, organization, and jus
 
 ## 4. Những điều KHÔNG được viết (vì code không làm)
 
-Khi rà soát, các bản nháp cũ có những câu sai so với code. Đã sửa trong `GROUP_REPORT.md`; đừng đưa lại:
+Khi rà soát, các bản nháp cũ có những câu sai so với code. Đã sửa trong file `.docx`; đừng đưa lại:
 
 | Câu sai trong bản nháp cũ | Sự thật |
 |---|---|
@@ -116,11 +121,9 @@ Khi rà soát, các bản nháp cũ có những câu sai so với code. Đã s�
 
 ---
 
-## 5. Lệnh đếm từ theo mục
+## 5. Đếm từ theo mục
 
-```bash
-python -c "import re;s=re.sub(r'<!--.*?-->','',open('docs/reports/GROUP_REPORT.md',encoding='utf-8').read(),flags=re.S);[print(len(' '.join(l for l in p.splitlines()[1:] if not l.startswith(('|','[**','**Table'))).split()),p.splitlines()[0][:40]) for p in re.split(r'\n(?=#{2,3} )',s)]"
-```
+Trong Word (hoặc Google Docs): bôi đen **phần chữ** của mục mình, bỏ qua bảng và chú thích hình → **Review → Word Count** (Google Docs: **Tools → Word count**). So với ngân sách ở bảng mục 2. Kiên kiểm tra lại tổng số trang (≤ 12) khi ghép ngày T4 25/11.
 
 ---
 
