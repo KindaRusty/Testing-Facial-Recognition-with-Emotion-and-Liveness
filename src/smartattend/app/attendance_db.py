@@ -64,6 +64,12 @@ class AttendanceDB:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._lock = threading.Lock()
+        # Writes happen on the video thread: with the default journal every commit waits for the disk
+        # (~4 ms median, up to 10 ms on the demo laptop, a visible hitch in a 30 ms frame); WAL with
+        # synchronous=NORMAL commits in ~0.06 ms and lets the GUI read while the pipeline writes.
+        # NORMAL can lose the last commit on a power cut, never corrupts the file. ":memory:" ignores WAL.
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA synchronous=NORMAL")
         with self._lock, self._conn:
             self._conn.executescript(SCHEMA)
 

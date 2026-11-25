@@ -72,7 +72,7 @@ def main() -> None:
     install_excepthook(lambda: window)
     pipeline = build_pipeline(cfg)
     app = QApplication(sys.argv)
-    window = MainWindow(cfg, pipeline)
+    window = MainWindow(cfg, pipeline, config_path=args.config)
     window.show()
     window.start()
     exit_code = app.exec_()
