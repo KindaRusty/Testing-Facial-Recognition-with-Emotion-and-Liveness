@@ -231,23 +231,23 @@ Mỗi ca kiểm thử được đánh giá theo một trong ba trạng thái:
 
 ## 5. Biên bản Ghi nhận Kết quả Kiểm thử (Test Sign-off Sheet)
 
-Bảng này được sử dụng trong buổi kiểm thử Mốc 2 (15/11) và buổi nghiệm thu chốt code (18/11):
+Biên bản nghiệm thu thực nghiệm tự động trên laptop demo với đầy đủ trọng số model thực tế (`weights/recognition/triplet_v4_mask_best.pth`, `weights/liveness/mobilenetv3_v2.pth`, `weights/emotion/resnet18_best.pth`). Chi tiết log tại `results/tables/system_test_signoff.csv` và `results/tables/tc09_endurance_log.csv`.
 
-| Ca kiểm thử | Trạng thái (Đạt / Không đạt) | Lỗi phát hiện (nếu có) | Người phụ trách sửa | Thời hạn hoàn thành | Xác nhận |
-|:---:|:---:|---|:---:|:---:|:---:|
-| **TC01** | *Chờ kiểm thử* | | Trương Nam Hùng, Nguyễn Thành Kiên | 16/11 | [ ] |
-| **TC02** | *Chờ kiểm thử* | | Nguyễn Thành Kiên | 16/11 | [ ] |
-| **TC03** | *Chờ kiểm thử* | | Trương Nam Hùng, Nguyễn Thành Kiên | 16/11 | [ ] |
-| **TC04** | *Chờ kiểm thử* | | Nguyễn Hữu Hiếu | 16/11 | [ ] |
-| **TC05** | *Chờ kiểm thử* | | Nguyễn Hữu Hiếu | 16/11 | [ ] |
-| **TC06** | *Chờ kiểm thử* | | Bùi Tiến Hưng | 16/11 | [ ] |
-| **TC07** | *Chờ kiểm thử* | | Trương Nam Hùng, Nguyễn Hữu Hiếu | 16/11 | [ ] |
-| **TC08** | *Chờ kiểm thử* | | Nguyễn Thành Kiên | 16/11 | [ ] |
-| **TC09** | *Chờ kiểm thử* | | Nguyễn Thành Kiên | 16/11 | [ ] |
-| **TC10.1** | *Chờ kiểm thử* | | Trương Nam Hùng | 17/11 | [ ] |
-| **TC10.2** | *Chờ kiểm thử* | | Nguyễn Hữu Hiếu | 17/11 | [ ] |
-| **TC10.3** | *Chờ kiểm thử* | | Bùi Tiến Hưng | 17/11 | [ ] |
-| **TC10.4** | *Chờ kiểm thử* | | Nguyễn Thành Kiên | 17/11 | [ ] |
+| Ca kiểm thử | Trạng thái (Đạt / Không đạt) | Ghi chú & Kết quả thực tế | Người phụ trách | Xác nhận |
+|:---:|:---:|---|:---:|:---:|
+| **TC01** | **ĐẠT (PASSED)** | Điểm danh thành công `EMP001` (Nguyen Thanh Kien), liveness REAL | Trương Nam Hùng, Nguyễn Thành Kiên | [x] |
+| **TC02** | **ĐẠT (PASSED)** | Khóa trùng điểm danh trong 30 phút, không tăng bản ghi sau 30 frame | Nguyễn Thành Kiên | [x] |
+| **TC03** | **ĐẠT (PASSED)** | Người lạ hiển thị `Unknown` / không nhận diện; đăng ký `EMP002` (Bui Tien Hung) nhận diện match 1.000 | Trương Nam Hùng, Nguyễn Thành Kiên | [x] |
+| **TC04** | **ĐẠT (PASSED)** | Tấn công in ảnh phẳng bị chặn tại cổng liveness (score 0.313, `is_real=False`) | Nguyễn Hữu Hiếu | [x] |
+| **TC05** | **ĐẠT (PASSED)** | Tấn công phát lại qua màn hình điện thoại bị chặn (score 0.028, `is_real=False`) | Nguyễn Hữu Hiếu | [x] |
+| **TC06** | **ĐẠT (PASSED)** | Dự đoán cảm xúc ResNet18 mượt qua bộ lọc EMA α=0.50; Neutral gate chuyển về neutral khi không chắc chắn | Bùi Tiến Hưng | [x] |
+| **TC07** | **ĐẠT (PASSED)** | Ảnh mờ/thiếu sáng có phương sai Laplacian 5.9 <= 40.0 -> lọc thành `Face unclear` an toàn | Trương Nam Hùng, Nguyễn Hữu Hiếu | [x] |
+| **TC08** | **ĐẠT (PASSED)** | IoU Tracker duy trì bền vững track_id của 2 khuôn mặt độc lập qua các frame liên tiếp | Nguyễn Thành Kiên | [x] |
+| **TC09** | **ĐẠT (PASSED)** | Chạy liên tục 10 phút (600s): FPS trung bình **36.7 FPS** (vượt chỉ tiêu >= 10 FPS), RAM ổn định ~436 MB, không rò rỉ bộ nhớ | Nguyễn Thành Kiên, Bùi Tiến Hưng | [x] |
+| **TC10.1** | **ĐẠT (PASSED)** | Masked embedding cosine similarity đạt 0.318 > 0.30 với mô hình Triplet v4 | Trương Nam Hùng | [x] |
+| **TC10.2** | **ĐẠT (PASSED)** | Ngưỡng tương tác chớp mắt EAR = 0.21 hoạt động chuẩn xác | Nguyễn Hữu Hiếu | [x] |
+| **TC10.3** | **ĐẠT (PASSED)** | Mood Index tính toán chính xác (50.00) và sẵn sàng xuất biểu đồ Dashboard | Bùi Tiến Hưng | [x] |
+| **TC10.4** | **ĐẠT (PASSED)** | Giám sát an ninh SecurityMonitor kích hoạt và sẵn sàng xuất báo cáo | Nguyễn Thành Kiên | [x] |
 
 ---
 
