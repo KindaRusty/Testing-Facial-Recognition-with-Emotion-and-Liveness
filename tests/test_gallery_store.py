@@ -88,8 +88,36 @@ def test_samples_round_trip(db):
 def test_model_tag(tmp_path):
     weights = tmp_path / "w.pth"
     weights.write_bytes(b"12345")
-    assert model_tag(weights, object()) == "w.pth:5"
+    assert model_tag(weights, object()) == "w.pth:5:8cb2237d0679"  # name : size : sha1[:12]
     assert model_tag(weights, DummyEmbedder()) == "dummy"  # dummy embeddings are never reloaded by a real model
+
+
+def test_model_tag_tells_apart_two_models_with_the_same_name_and_size(tmp_path):
+    # Two trainings of one architecture give same-size files (Hung/ and Kien/softmax_best.pth, 45,849,306 bytes)
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    first, second = tmp_path / "a" / "best.pth", tmp_path / "b" / "best.pth"
+    first.write_bytes(b"model one")
+    second.write_bytes(b"model two")
+    assert model_tag(first, object()) != model_tag(second, object())
+
+
+def test_people_saved_with_the_old_name_size_tag_are_kept_and_retagged(db):
+    old = GalleryStore(db, TAG)  # what earlier versions saved: name:size
+    old.save("EMP001", "Jane Doe", embeddings(1))
+    old.close()
+
+    new_tag = TAG + ":0123456789ab"
+    gallery = InMemoryGallery()
+    store = GalleryStore(db, new_tag)
+    assert store.load_into(gallery) is None and "EMP001" in gallery  # nobody has to register again
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT model_tag FROM employee_models").fetchall() == [(new_tag,)]
+    store.close()
+
+    other = GalleryStore(db, TAG + ":ffffffffffff")  # same name and size, different content: not loaded
+    assert "EMP001" in other.load_into(InMemoryGallery())
+    other.close()
 
 
 def test_main_window_saves_a_new_registration(db):

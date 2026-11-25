@@ -341,3 +341,99 @@ def test_video_thread_gives_up_when_every_frame_fails(app, monkeypatch, fast_ret
     thread.run()
     assert received == [[], []]  # frames 0 and 1; the 3rd failure in a row stops the loop
     assert len(errors) == 1 and errors[0].startswith("Processing error on every frame")
+
+
+# ---- Score vs threshold on screen, Settings dialog (live threshold) ----------------------------
+
+def _real_face(**kwargs):
+    return FaceResult(box=(100, 100, 120, 120), det_score=0.95, liveness=LivenessResult(True, 0.96), **kwargs)
+
+
+def test_caption_and_panel_show_score_against_threshold(app):
+    from smartattend.app.overlay import caption
+
+    known = _real_face(name="Kien", employee_id="1", match_score=0.63, threshold=0.60, closest=("Kien", 0.63))
+    stranger = _real_face(name=UNKNOWN, closest=("Kien", 0.52), threshold=0.60)
+    # Box caption: name | emotion | type | confidence, no "≥ threshold" (the side panel keeps it)
+    assert caption(known) == "Kien | REAL | 0.63"
+    assert caption(stranger) == f"{UNKNOWN} | REAL"  # a stranger has no confidence of being anyone
+    emotion = EmotionResult("neutral", np.eye(len(EMOTION_LABELS), dtype=np.float32)[EMOTION_LABELS.index("neutral")])
+    assert caption(_real_face(name="Kien", employee_id="1", match_score=0.71, emotion=emotion)) == \
+        "Kien | neutral | REAL | 0.71"
+
+    window = MainWindow(load_config())
+    frame = video_thread.bgr_to_qimage(np.zeros((480, 640, 3), dtype=np.uint8))
+    window.on_frame(frame, [known], 10.0)
+    assert window.id_label.text() == "ID: 1  (0.63 ≥ 0.60)"
+    window.on_frame(video_thread.bgr_to_qimage(np.zeros((480, 640, 3), dtype=np.uint8)), [stranger], 10.0)
+    assert window.id_label.text() == "Closest: Kien 0.52 < 0.60"
+    window.close()
+
+
+def test_pipeline_reports_the_live_threshold():
+    from smartattend.app.gallery import InMemoryGallery
+    from smartattend.app.pipeline import Pipeline
+    from smartattend.common.dummy import DummyEmbedder, DummyLiveness
+    from smartattend.common.interfaces import FACE_SIZE, DetectedFace
+
+    crop = np.zeros((FACE_SIZE, FACE_SIZE, 3), dtype=np.uint8)
+
+    class OneFace:
+        def detect(self, frame):
+            return [DetectedFace(box=(10, 10, 100, 100), face=crop, score=0.95)]
+
+    gallery = InMemoryGallery("cosine", 0.60)
+    gallery.enroll("1", "Kien", [DummyEmbedder().embed(crop)])
+    pipeline = Pipeline(OneFace(), DummyLiveness(), DummyEmbedder(), DummyEmotion(), gallery)
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    assert pipeline(0, frame)[0].threshold == pytest.approx(0.60)
+    gallery.set_threshold(0.99)
+    assert gallery.threshold == pytest.approx(0.99)
+    assert pipeline(1, frame)[0].threshold == pytest.approx(0.99)
+
+
+def test_settings_dialog_applies_the_threshold_live_and_saves_it(app, tmp_path):
+    from smartattend.app.dialogs import SettingsDialog
+    from smartattend.app.gallery import InMemoryGallery
+    from smartattend.common.config import DEFAULT_CONFIG
+
+    config = tmp_path / "config.yaml"
+    config.write_text(DEFAULT_CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
+    gallery = InMemoryGallery("cosine", 0.60)
+    gallery.enroll("1", "Kien", [np.eye(4, dtype=np.float32)[0]])
+    dialog = SettingsDialog(gallery, config)
+    assert "Only 1 person is registered" in dialog.hint_label.text()
+
+    dialog.threshold_spin.setValue(0.72)
+    assert gallery.threshold == pytest.approx(0.72)  # live, before saving
+    dialog.save()
+    cfg = load_config(config)
+    assert cfg["recognition"]["threshold"] == pytest.approx(0.72)
+    assert cfg["liveness"]["threshold"] == load_config()["liveness"]["threshold"]  # the other threshold is untouched
+    before, after = DEFAULT_CONFIG.read_text(encoding="utf-8"), config.read_text(encoding="utf-8")
+    assert len(before.splitlines()) == len(after.splitlines())  # comments kept, one line changed
+
+    dialog.reset_button.click()
+    assert gallery.threshold == pytest.approx(0.60)
+    dialog.close()
+
+
+def test_settings_button_opens_the_dialog(app, monkeypatch):
+    from smartattend.app import main_window
+
+    opened = []
+    monkeypatch.setattr(main_window.SettingsDialog, "exec_", lambda self: opened.append(self.gallery))
+
+    class WithGallery:
+        def __init__(self):
+            from smartattend.app.gallery import InMemoryGallery
+            self.gallery = InMemoryGallery("cosine", 0.6)
+
+        def __call__(self, frame_idx, frame):
+            return []
+
+    pipeline = WithGallery()
+    window = MainWindow(load_config(), pipeline)
+    window.buttons["Settings"].click()
+    assert opened == [pipeline.gallery]
+    window.close()
