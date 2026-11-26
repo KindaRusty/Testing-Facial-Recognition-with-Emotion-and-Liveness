@@ -12,6 +12,7 @@ are loaded; the others are reported in a warning and replaced if they register a
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import sqlite3
 import threading
@@ -34,12 +35,29 @@ CREATE TABLE IF NOT EXISTS employee_models (
 
 
 def model_tag(weights: str | Path, embedder: object) -> str:
-    """Identify the recognition model: weights file name + size, or 'dummy' for the dummy embedder."""
+    """Identify the recognition model: 'name:size:sha1', or 'dummy' for the dummy embedder.
+
+    Name + size alone is not enough: two trainings of the same architecture give files of the same
+    size (weights/recognition/Hung/softmax_best.pth and Kien/softmax_best.pth are both 45,849,306 bytes),
+    so a retrained file saved under the old name would silently reuse embeddings of the old model.
+    The content hash (about 0.1 s for a 45 MB file, once at start-up) tells them apart.
+    """
     if type(embedder).__name__ == "DummyEmbedder":
         return "dummy"
     path = Path(weights)
-    size = path.stat().st_size if path.is_file() else 0
-    return f"{path.name}:{size}"
+    if not path.is_file():
+        return f"{path.name}:0"
+    digest = hashlib.sha1()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(1 << 20), b""):
+            digest.update(chunk)
+    return f"{path.name}:{path.stat().st_size}:{digest.hexdigest()[:12]}"
+
+
+def legacy_tag(tag: str) -> str | None:
+    """The 'name:size' tag that older versions saved for the same weights, or None."""
+    parts = tag.split(":")
+    return ":".join(parts[:2]) if len(parts) == 3 else None
 
 
 class GalleryStore:
@@ -58,14 +76,22 @@ class GalleryStore:
     def load_into(self, gallery: InMemoryGallery) -> str | None:
         """Enroll every saved person of this model into `gallery`; return a warning about the others."""
         tags = self._tags()
-        loaded, skipped = [], []
+        old_tag = legacy_tag(self.tag)
+        loaded, skipped, upgraded = [], [], []
         for code, name, samples in self.face_db.samples():
-            if tags.get(code) != self.tag:
+            if old_tag is not None and tags.get(code) == old_tag:
+                # Saved by an older version (name + size only): assume these weights, tag them with the hash
+                upgraded.append(code)
+            elif tags.get(code) != self.tag:
                 skipped.append(code)
                 continue
             if code not in gallery:
                 gallery.enroll(code, name, list(samples))
                 loaded.append(code)
+        if upgraded:
+            with self._lock, self._conn:
+                self._conn.executemany("UPDATE employee_models SET model_tag = ? WHERE employee_code = ?",
+                                       [(self.tag, code) for code in upgraded])
         logger.info("Loaded %d registered people from the database (%s)", len(loaded), self.tag)
         if skipped:
             return (f"{len(skipped)} saved registration(s) were made with another recognition model and are "
