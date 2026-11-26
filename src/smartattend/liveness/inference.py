@@ -37,7 +37,9 @@ class TorchLivenessChecker(LivenessChecker):
     def __init__(self, weights_path: str | Path, cfg: dict[str, Any] | None = None, device: str = "cpu"):
         live_cfg = (cfg or {}).get("liveness", {})
         self.device = torch.device(device)
-        ckpt = torch.load(Path(weights_path), map_location=self.device, weights_only=False)
+        # weights_only=True: the checkpoint holds only tensors and plain data, so a tampered .pth cannot
+        # run code on load (pickle). mobilenetv3_v2.pth loads this way unchanged.
+        ckpt = torch.load(Path(weights_path), map_location=self.device, weights_only=True)
         if not isinstance(ckpt, dict) or "state_dict" not in ckpt:
             raise ValueError(f"{weights_path} is not a liveness/train.py checkpoint (no 'state_dict')")
 
