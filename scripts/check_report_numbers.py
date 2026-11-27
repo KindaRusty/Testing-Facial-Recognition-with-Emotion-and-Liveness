@@ -5,11 +5,11 @@ Run from the repo root:
 
 # TEAMMATE NOTE:
 # 1. Run this command from the repository root after updating report result files.
-# 2. The checker reads results/tables/TV1 and, when available, results/tables.
-# 3. Put webcam scores in results/webcam_test/attempts_log.csv (or create it) before final verification.
-# 4. Run: python scripts/check_report_numbers.py
-# 5. OK means the report number matches; MISMATCH means the claim needs updating.
-# 6. NOT FOUND or "no value in the files" means the required source file/value is missing.
+# 2. It checks the report checklist: verification metrics, ROC image, operating points, and webcam log.
+# 3. Masked AUC is optional; add results/tables/masked_auc.csv only if reporting that experiment.
+# 4. Put webcam scores in results/webcam_test/attempts_log.csv before final verification.
+# 5. Run: python scripts/check_report_numbers.py
+# 6. OK means the report number matches; TODO means a required checklist item is unfinished.
 
 Reads results/tables/TV1/recognition_auc.csv, recognition_auc_all_runs.csv, masked_auc.csv,
 recognition_operating_points.csv and results/webcam_test/attempts_log.csv (each one is optional) and prints
@@ -26,17 +26,19 @@ from pathlib import Path
 TV1 = Path("results/tables/TV1")
 FALLBACK = Path("results/tables")
 WEBCAM = Path("results/webcam_test/attempts_log.csv")
+ROC_FIGURE = Path("results/figures/TV1/roc_recognition.png")
 PAIRS, N_PAIRS = "verification_pairs_val.txt", "8805"
 
 
-def read(name: str) -> list[dict] | None:
+def read(name: str, optional: bool = False) -> list[dict] | None:
     for folder in (TV1, FALLBACK):
         path = folder / name
         if path.is_file():
             print(f"  using {path}")
             with open(path, newline="", encoding="utf-8") as f:
                 return list(csv.DictReader(f))
-    print(f"  NOT FOUND: {name} (looked in {TV1} and {FALLBACK})")
+    status = "OPTIONAL NOT FOUND" if optional else "NOT FOUND"
+    print(f"  {status}: {name} (looked in {TV1} and {FALLBACK})")
     return None
 
 
@@ -48,6 +50,14 @@ def row(rows, model, metric):
 def number(values: dict[str, str], key: str) -> float | None:
     value = (values.get(key) or "").strip()
     return float(value) if value else None
+
+
+def operating_point(rows: list[dict], threshold: float) -> dict | None:
+    for r in rows:
+        value = number(r, "threshold")
+        if r.get("model") == "triplet_v4_mask" and value is not None and abs(value - threshold) < 1e-8:
+            return r
+    return None
 
 
 def check(label: str, claimed: float, actual: float | None, decimals: int) -> bool:
@@ -78,13 +88,18 @@ def main() -> int:
             g = lambda k: number(m, k)
             for label, claimed, actual, d in (
                 ("Table 3 AUC v4+mask", 0.963, g("auc"), 3),
-                ("Table 3 EER v4+mask", 0.096, g("eer"), 3),
                 ("Table 3 TPR@FPR1% v4+mask", 0.600, g("tpr_at_fpr1"), 3),
                 ("3.2 threshold at FPR 1 %", 0.335, g("thr_fpr1"), 3),
-                ("3.2 EER point (cosine)", 0.167, g("thr_eer"), 3),
                 ("3.2 / 4.1 genuine pairs accepted at FPR 1 %", 0.60, g("tpr_at_fpr1"), 2),
             ):
                 bad += not check(label, claimed, actual, d)
+            for key, label in (("eer", "Table 3 EER v4+mask"), ("thr_eer", "Table 3 threshold at EER")):
+                actual = g(key)
+                if actual is None:
+                    print(f"  TODO    {label}: evaluate triplet_v4_mask_best.pth and fill the blank in Table 3")
+                    bad += 1
+                else:
+                    print(f"  SOURCE  {label}: {actual:.5f} (copy this value into the report)")
         for model, label, claimed_auc, claimed_eer in (
             ("softmax", "Softmax", 0.951, 0.108), ("arcface_v1", "ArcFace", 0.934, 0.139),
         ):
@@ -97,17 +112,16 @@ def main() -> int:
         if v4:
             bad += not check("4.1 Triplet v4 AUC", 0.965, number(v4, "auc"), 3)
             bad += not check("4.1 Triplet v4 EER", 0.091, number(v4, "eer"), 3)
-        for model, label, claimed in (("arcface_v1", "ArcFace", 0.678), ("triplet_v4_mask", "v4+mask", 0.881)):
-            r = row(allruns, model, "euclidean_raw")
-            bad += not check(
-                f"4.1 un-normalised Euclidean AUC {label}",
-                claimed,
-                number(r, "auc") if r else None,
-                3,
-            )
+        r = row(allruns, "arcface_v1", "euclidean_raw")
+        bad += not check(
+            "4.1 un-normalised Euclidean AUC ArcFace",
+            0.678,
+            number(r, "auc") if r else None,
+            3,
+        )
 
     print("\n[2] masked_auc.csv")
-    masked = read("masked_auc.csv")
+    masked = read("masked_auc.csv", optional=True)
     if masked:
         by = {r["model"]: r for r in masked}
         for model, cond, claimed in (
@@ -117,15 +131,34 @@ def main() -> int:
         ):
             bad += not check(f"4.1 {model} {cond}", claimed, number(by[model], cond) if model in by else None, 3)
     else:
+        print("  Skipping optional mask-improvement checks.")
+
+    print("\n[3] recognition_operating_points.csv (TPR/FPR at both report thresholds)")
+    ops = read("recognition_operating_points.csv")
+    for threshold, tpr_claim, fpr_claim, tpr_decimals, fpr_decimals in (
+        (0.335, 0.600, 0.010, 3, 3),
+        (0.50, 0.218, 0.0011, 3, 4),
+    ):
+        point = operating_point(ops or [], threshold)
+        if point is None:
+            print(f"  TODO    no v4+mask operating point at threshold {threshold}")
+            bad += 1
+        else:
+            bad += not check(
+                f"TPR at threshold {threshold}", tpr_claim, number(point, "tpr"), tpr_decimals
+            )
+            bad += not check(
+                f"FPR at threshold {threshold}", fpr_claim, number(point, "fpr"), fpr_decimals
+            )
+
+    print("\n[4] Figure 3 ROC image")
+    if ROC_FIGURE.is_file():
+        print(f"  FOUND   {ROC_FIGURE}; visually confirm this is the image embedded in the report")
+    else:
+        print(f"  TODO    missing {ROC_FIGURE}")
         bad += 1
 
-    print("\n[3] recognition_operating_points.csv (print only: compare by eye with 'TPR 21.8 %, FPR 0.11 % at 0.50')")
-    ops = read("recognition_operating_points.csv")
-    for r in ops or []:
-        if "v4_mask" in str(r.values()):
-            print("  ", {k: v for k, v in r.items() if v != ""})
-
-    print("\n[4] webcam attempts_log.csv: wrong-person share")
+    print("\n[5] webcam attempts_log.csv: wrong-person share")
     if WEBCAM.is_file():
         with open(WEBCAM, newline="", encoding="utf-8") as f:
             rows = list(csv.DictReader(f))

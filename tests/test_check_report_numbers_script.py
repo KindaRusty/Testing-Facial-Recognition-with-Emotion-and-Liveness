@@ -16,6 +16,7 @@ SPEC.loader.exec_module(module)
 
 check = module.check
 number = module.number
+operating_point = module.operating_point
 row = module.row
 
 
@@ -32,6 +33,15 @@ def test_row_returns_last_matching_row():
     ]
     assert row(rows, "triplet", "cosine")["auc"] == "0.95"
     assert row(rows, "missing", "cosine") is None
+
+
+def test_operating_point_matches_threshold_as_number():
+    rows = [
+        {"model": "other", "threshold": "0.5"},
+        {"model": "triplet_v4_mask", "threshold": "0.500000", "tpr": "0.2183"},
+    ]
+    assert operating_point(rows, 0.5)["tpr"] == "0.2183"
+    assert operating_point(rows, 0.335) is None
 
 
 def test_check_reports_missing_value(capsys):
