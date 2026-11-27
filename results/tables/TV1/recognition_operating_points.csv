@@ -1,0 +1,3 @@
+model,pairs_file,n_pairs,metric,threshold,tpr,fpr
+triplet_v4_mask,verification_pairs_val.txt,8805,cosine,0.335,0.5997682502896872,0.01002227171492205
+triplet_v4_mask,verification_pairs_val.txt,8805,cosine,0.5,0.21830822711471612,0.0011135857461024498

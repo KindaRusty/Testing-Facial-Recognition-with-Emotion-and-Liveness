@@ -29,13 +29,44 @@ EMOTION_ICON_DIR = Path(__file__).parent / "assets" / "emotions"  # Twemoji, CC-
 EMOTION_ICON_SIZE = 36
 
 
+def score_vs_threshold(score: float, threshold: float) -> str:
+    """'0.63 ≥ 0.60' or '0.52 < 0.60': the match score next to the threshold it was compared with."""
+    return f"{score:.2f} {'≥' if score >= threshold else '<'} {threshold:.2f}"
+
+
+def match_text(face: FaceResult) -> str:
+    """Score vs threshold of a REAL face, '' when the pipeline did not set a threshold.
+
+    Known face: its own score ('0.63 ≥ 0.60'). Unknown face: the nearest registered person, who
+    was rejected ('Kien 0.52 < 0.60'), so the operator sees how close a stranger came.
+    """
+    if face.threshold is None or face.status == "spoof":
+        return ""
+    if face.status == "known" and face.match_score is not None:
+        return score_vs_threshold(face.match_score, face.threshold)
+    if face.closest is not None:
+        return f"{face.closest[0]} {score_vs_threshold(face.closest[1], face.threshold)}"
+    return ""
+
+
 def caption(face: FaceResult) -> str:
+    """'Name | emotion | REAL | confidence' above the box, e.g. 'Kien | neutral | REAL | 0.71'.
+
+    Confidence is the match score of a recognised face; a stranger has none (the side panel still
+    shows the closest person and the threshold). SPOOF faces skip recognition and emotion.
+    """
     if face.status == "spoof":
         return "SPOOF"
     name = face.name
     if face.status == "unknown" and face.visitor_key is not None:  # clustered stranger (#53)
         name = f"Visitor #{face.visitor_key}"
-    return f"{name} | REAL | {face.emotion.label}" if face.emotion else f"{name} | REAL"
+    parts = [name]
+    if face.emotion:
+        parts.append(face.emotion.label)
+    parts.append("REAL")
+    if face.status == "known" and face.match_score is not None:
+        parts.append(f"{face.match_score:.2f}")
+    return " | ".join(parts)
 
 
 def draw_faces(image: QImage, results: list[FaceResult]) -> None:
@@ -48,7 +79,7 @@ def draw_faces(image: QImage, results: list[FaceResult]) -> None:
             painter.setPen(QPen(colour, 3))
             painter.drawRect(x, y, w, h)
             # Caption above the box, or inside it when the face touches the top edge
-            # The bar is as wide as its text, so "Name | REAL | emotion" is never cut off
+            # The bar is as wide as its text, so "Name | emotion | REAL | confidence" is never cut off
             text = caption(face)
             width = max(w, painter.fontMetrics().horizontalAdvance(text) + 2 * CAPTION_PADDING)
             bar = QRect(x, y - CAPTION_HEIGHT if y >= CAPTION_HEIGHT else y, width, CAPTION_HEIGHT)

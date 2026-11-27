@@ -63,6 +63,7 @@ class FaceResult:
     new_checkin: bool = False  # True only on the frame a check-in was logged for this track
     unclear: bool = False  # crop failed the recognition quality gate: not identified on this frame
     closest: tuple[str, float] | None = None  # (name, score) of the nearest registered person, even if rejected
+    threshold: float | None = None  # gallery.min_score on this frame (same scale as the scores), shown next to them
     visitor_key: int | None = None  # stranger's visitor number once the security monitor has clustered it (#53)
     alert: SecurityAlert | None = None  # set only on the frame a security alert was raised for this face (#53)
 
@@ -130,6 +131,7 @@ class Pipeline:
         # #53: unknown-visitor and spoof-attempt alerts (app/alerts.py); None = off
         self.security = security
         self.last_alerts: list[SecurityAlert] = []
+        self.gallery_store = None  # app/gallery_store.py: saves registrations across restarts (set by build_pipeline)
 
     def _smoothed_liveness(self, track_id: int, live: LivenessResult) -> LivenessResult:
         if self.liveness_smooth_window <= 1:
@@ -149,12 +151,9 @@ class Pipeline:
 
         track_ids = self.tracker.update([det.box for det in faces])
         for track_id in self.tracker.removed:  # faces that left: a newcomer must not inherit their state
-            self._emotion_cache.pop(track_id, None)
-            self._live_scores.pop(track_id, None)
+            self._forget_track_state(track_id)
             if self.attendance is not None:
                 self.attendance.forget(track_id)
-        if self.security is not None:
-            self.security.forget(self.tracker.removed)
 
         now = self.clock()
         run_emotion = frame_idx % self.emotion_every_n == 0
@@ -201,6 +200,7 @@ class Pipeline:
                 track_id=track_id,
                 unclear=unclear,
                 closest=(ranked[0][2], ranked[0][0]) if ranked else None,
+                threshold=self.gallery.min_score,
             )
             if self.attendance is not None:
                 self._decide_attendance(result, now)
@@ -219,11 +219,16 @@ class Pipeline:
     def _decide_attendance(self, result: FaceResult, now: datetime) -> None:
         frame_id = result.employee_id  # this frame's own match, before smoothing
         # A newcomer can inherit a track (IoU) from the person who just left or stood behind them:
-        # once the face stops matching the track's identity for a few frames, the track starts over
+        # once the face stops matching the track's identity for a few frames, the track starts over.
+        # "Stops matching" = below the threshold for the old person, OR clearly identified as somebody
+        # else (decide() already applied threshold + min_margin): on the webcam two different people
+        # often score above the threshold against each other, so the first test alone kept the old name.
         previous = self.attendance.voted_identity(result.track_id)
         if previous is not None and not result.unclear:
-            mismatched = self.gallery.score_of(previous, result.embedding) < self.gallery.min_score
-            self.attendance.note_mismatch(result.track_id, mismatched)
+            someone_else = frame_id is not None and frame_id != previous
+            mismatched = someone_else or self.gallery.score_of(previous, result.embedding) < self.gallery.min_score
+            if self.attendance.note_mismatch(result.track_id, mismatched):
+                self._forget_track_state(result.track_id)
         logged = self.attendance.update(result.track_id, True, frame_id, now)
         if logged is not None:
             if self.attendance_db is not None:
@@ -250,6 +255,18 @@ class Pipeline:
                 result.match_score = self.gallery.score_of(winner, result.embedding)
         result.checked_in_at = self.attendance.checked_in_at(result.employee_id, now)
 
+    def _forget_track_state(self, track_id: int) -> None:
+        """A different person took over this track: drop what was smoothed over the previous person.
+
+        Attendance already reset its votes (note_mismatch). Without this the newcomer kept the old
+        person's averaged P(real) for up to smooth_window frames (a phone held up right after a REAL
+        face stayed REAL for ~5 frames), their emotion EMA, and their stranger/spoof streaks.
+        """
+        self._live_scores.pop(track_id, None)
+        self._emotion_cache.pop(track_id, None)
+        if self.security is not None:
+            self.security.forget([track_id])
+
     def _log_emotion(self, result: FaceResult, now: datetime) -> None:
         """Store the emotion of an identified (green-box) employee, at most once per emotion_log_seconds."""
         employee_id = result.employee_id  # already the track's vote winner when attendance is on
@@ -270,6 +287,8 @@ class Pipeline:
             self._csv.close()
         if self.attendance_db is not None:
             self.attendance_db.close()
+        if self.gallery_store is not None:
+            self.gallery_store.close()
 
 
 def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
@@ -303,6 +322,20 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
         security=SecurityMonitor(SecuritySettings.from_config(cfg), attendance_db),
     )
     pipeline.warnings = models.warnings
+    # Registrations survive a restart: reload the people saved with this recognition model
+    from .gallery_store import GalleryStore, model_tag
+
+    try:
+        store = GalleryStore(resolve(cfg["paths"]["database"]), model_tag(resolve(rec["weights"]), models.embedder),
+                             metric=rec["metric"], threshold=float(rec["threshold"]))
+        warning = store.load_into(pipeline.gallery)
+        pipeline.gallery_store = store
+        if warning:
+            pipeline.warnings.append(f"Registration: {warning}")
+    except Exception as exc:  # noqa: BLE001 - the app still runs, registrations just are not saved
+        logger.exception("Could not open the saved registrations")
+        pipeline.warnings.append(f"Registration: saved people could not be loaded ({type(exc).__name__}: {exc}); "
+                                 "new registrations last until the app closes")
     return pipeline
 
 

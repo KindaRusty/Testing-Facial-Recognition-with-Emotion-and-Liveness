@@ -1,88 +1,144 @@
-# SmartAttend: Facial Recognition with Emotion & Liveness
+# SmartAttend
 
-**COS30082 Applied Machine Learning** - a real-time, webcam-based enterprise attendance system with:
+**English** | [Tiếng Việt](README.vi.md)
 
-- **Face verification** using CNN embeddings (Softmax, Triplet, ArcFace), evaluated with ROC/AUC
-- **Anti-spoofing** (liveness detection) that rejects printed photos and screen replays
-- **Emotion detection** (7 classes) shown as icons with labels
-- **PyQt5 GUI** for recognition, new-employee registration and attendance logging
+## Table of Contents
 
-All models are trained or fine-tuned by the team; no pre-trained model is used without further training.
+- [Overview](#overview)
+- [Quick start](#quick-start)
+- [How it works](#how-it-works)
+- [Documentation](#documentation)
+- [FAQ and troubleshooting](#faq-and-troubleshooting)
+- [Disclaimer](#disclaimer)
+- [Team and license](#team-and-license)
+- [Attribution](#attribution)
+- [References](#references)
 
-Processing pipeline: **camera → detection → liveness → recognition → emotion**. Faces judged as spoofs stop after the liveness step.
+## Overview
 
-## Team
-
-| Member | Role |
-|---|---|
-| Nguyen Thanh Kien | Team Leader / Project Manager: planning, pipeline integration, final report, submission |
-| Truong Nam Hung | Face Detection & Recognition: detection, embedding and matching, face database, recognition evaluation |
-| Bui Tien Hung | Emotion Recognition: dataset preparation, CNN training and fine-tuning, accuracy and confusion-matrix evaluation |
-| Nguyen Huu Hieu | Liveness Detection: liveness check, testing against printed-photo and screen-replay attacks |
-
-## Documentation
-
-Team planning documents (in Vietnamese) live in [`docs/`](docs/):
-
-| Topic | File |
-|---|---|
-| Project overview | [`docs/00_TONG_QUAN_DU_AN.md`](docs/00_TONG_QUAN_DU_AN.md) |
-| Environment setup | [`docs/01_SETUP_MOI_TRUONG.md`](docs/01_SETUP_MOI_TRUONG.md) |
-| 4-week timeline | [`docs/02_TIMELINE_4_TUAN.md`](docs/02_TIMELINE_4_TUAN.md) |
-| Git workflow and module interfaces | [`docs/03_QUY_UOC_VA_INTERFACE.md`](docs/03_QUY_UOC_VA_INTERFACE.md) |
-| Report, demo video, submission | [`docs/04_REPORT_VIDEO_NOP_BAI.md`](docs/04_REPORT_VIDEO_NOP_BAI.md) |
-| End-to-end system test plan | [`docs/SYSTEM_TEST_PLAN.md`](docs/SYSTEM_TEST_PLAN.md) |
-| Per-member task plans | [`docs/members/`](docs/members/) |
+SmartAttend is a desktop attendance app built for COS30082 Applied Machine Learning. It uses a webcam to recognise registered employees and check whether a face appears live before recording attendance. The PyQt5 app also shows facial expression predictions, flags unknown visitors and suspected spoofs, and exports attendance reports to Excel.
 
 ## Quick start
 
+Use a computer with a webcam and Conda. The project environment uses Python 3.11. The commands below use the CPU build of PyTorch on Windows or Linux. For macOS, NVIDIA GPUs, or a Python virtual environment, see the [setup guide](docs/01_SETUP_MOI_TRUONG.md).
+
+### 1. Set up the environment
+
 ```bash
-# First-time setup only: create the environment once. If it already exists, skip this command.
+git clone --branch dev https://github.com/KindaRusty/Testing-Facial-Recognition-with-Emotion-and-Liveness.git smartattend
+cd smartattend
 conda env create -f environment.yml
 conda activate smartattend
-# Install PyTorch for your machine FIRST (see docs/01_SETUP_MOI_TRUONG.md, step 5), e.g. CPU-only:
-pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cpu
-pip install -r requirements.txt && pip install -e .
-
+python -m pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r requirements.txt
+python -m pip install -e .
 python scripts/setup_folders.py
 python scripts/check_env.py
-pytest
+```
+
+If the environment already exists, start with `conda activate smartattend`. Install PyTorch before the other dependencies so they use the build you selected.
+
+### 2. Add the model weights
+
+These are the paths in [`configs/config.yaml`](configs/config.yaml). Get the checkpoints from the team's Google Drive or ask a team member for access. The repository also contains a [copy of the liveness checkpoint](liveness/mobilenetv3_v2.pth) that you can put at the configured path. See the [weights guide](weights/README.md) for details.
+
+| Model | Path |
+|---|---|
+| Face recognition | `weights/recognition/triplet_v4_mask_best.pth` |
+| Liveness | `weights/liveness/mobilenetv3_v2.pth` |
+| Facial expression | `weights/emotion/resnet18_best.pth` |
+
+```bash
+python scripts/check_models.py --strict
 python scripts/check_webcam.py
 ```
 
-If `smartattend` already exists or setup was interrupted, do **not** create/import it again. Run `conda activate smartattend` and continue with the first unfinished step. See [the setup guide](docs/01_SETUP_MOI_TRUONG.md) for details.
+The model check should show `REAL` for all three modules. Close the webcam preview before starting the app.
 
-## Project structure
+### 3. Open the app and check in
 
-```
-configs/config.yaml        shared configuration (paths, thresholds, runtime hyperparameters)
-src/smartattend/
-  common/                  module interfaces, similarity metrics, config loader, dummy models
-  detection/               Member 1 (Truong Nam Hung): face detection + alignment
-  recognition/             Member 1 (Truong Nam Hung): face embedding, face database, matching
-  liveness/                Member 2 (Nguyen Huu Hieu): liveness detection
-  emotion/                 Member 3 (Bui Tien Hung): emotion recognition
-  app/                     Member 4 (Nguyen Thanh Kien): pipeline integration, GUI, attendance log
-scripts/                   environment/webcam checks, dataset download
-data/ weights/ app_data/   not committed (see the README in each folder)
-results/                   figures and tables used in the report
-docs/                      project plan
-```
-
-## Running the app
+Launch the app from the repository root.
 
 ```bash
-python -m smartattend.app.main               # opens the main window with the webcam
-python -m smartattend.app.main --camera 1    # use another camera
+python -m smartattend.app.main
 ```
 
-Real models: copy the weights from Drive into `weights/` (paths in `configs/config.yaml`), then check them before switching `app.use_dummy_models` to `false`:
+Click **Register** and follow the capture prompts. After registration, face the webcam until the app records a check-in. Open **History** to find it. The **Dashboard** shows expression trends, and **Export report** creates an Excel workbook.
 
-```bash
-python scripts/check_models.py                 # REAL / DUMMY per module, warnings, ms per face
-python scripts/check_models.py --image me.jpg  # also times the detector on a real photo
-```
+## How it works
+
+![SmartAttend workflow from webcam input through face tracking, liveness, recognition, and expression prediction to local attendance records, history, dashboard, and Excel export](docs/assets/smartattend-workflow.svg)
+
+The app skips recognition and expression prediction for faces classified as `SPOOF`. For a live face, it checks for a match against registered employees. Attendance requires a consistent identity across frames and respects the check-in cooldown. Both suspected spoofs and unknown visitors can trigger security alerts.
+
+## Documentation
+
+| Topic | Where to look |
+|---|---|
+| Setup on Windows, macOS, or Linux | [Environment setup guide](docs/01_SETUP_MOI_TRUONG.md) (Vietnamese) |
+| Camera, model paths, thresholds, and storage | [App configuration](configs/config.yaml) |
+| Automated and manual test procedures | [System test plan](docs/SYSTEM_TEST_PLAN.md) (Vietnamese) |
+| Evaluation of the three models | [Recognition results](results/tables/TV1/recognition_auc.csv), [liveness results](results/tables/liveness_eval.csv), [expression results](results/tables/emotion_results.csv), and the [ResNet-18 confusion matrix](results/figures/fig4_emotion_confusion.png) |
+| Training data and team notes | [Dataset layout](data/README.md), [notebooks](notebooks/), and [project documents](docs/) |
+
+Run `python -m pytest` from the repository root to run the automated test suite.
+
+### Repository layout
+
+| Path | Contents |
+|---|---|
+| [`src/smartattend/`](src/smartattend/) | Desktop app, detection, recognition, liveness inference, and expression classification |
+| [`liveness/`](liveness/) | Liveness data preparation, training, and evaluation tools |
+| [`scripts/`](scripts/) | Setup, camera and model checks, and evaluation utilities |
+| [`weights/`](weights/) | Local model files at the paths the app expects |
+| [`app_data/`](app_data/) | Local runtime data, including the attendance database |
+| [`results/`](results/) | Evaluation tables and figures |
+
+## FAQ and troubleshooting
+
+### Why does the model check show `DUMMY`?
+
+The app tries to load real models by default. If a checkpoint is missing or fails to load, it warns you and uses a placeholder for that module. Check the paths in `configs/config.yaml`, then rerun `python scripts/check_models.py --strict`.
+
+### What if the webcam does not open?
+
+Close other apps using the camera and check camera permissions. Try `python scripts/check_webcam.py --camera 1`. If it finds the right camera, use `python -m smartattend.app.main --camera 1` to select it in the app.
+
+### Do I need a GPU or training data?
+
+The desktop app can run on a CPU. To run it with real models, you need the trained checkpoints. The datasets are for training and evaluation.
+
+### Where are attendance records stored?
+
+By default, the app writes records to `app_data/smartattend.db` and saves security snapshots under `app_data/unknown/`. See [runtime data](app_data/README.md).
+
+## Disclaimer
+
+- **Intended use:** SmartAttend is a course project for learning and controlled testing. Use the webcam with people who have agreed to take part.
+- **Data collection:** The desktop app processes webcam frames on your computer. The project authors receive no user data automatically from the app.
+- **Data stored on your computer:** The default SQLite database, `app_data/smartattend.db`, stores registered names and IDs, face embeddings, attendance records, expression labels, and security events. The app can also save snapshots for security alerts in `app_data/unknown/`. Exported Excel reports may contain personal information.
+- **Logging controls:** In [`configs/config.yaml`](configs/config.yaml), set `app.security_snapshot_dir` to `""` to turn off new security snapshots and `app.emotion_log_seconds` to `0` to turn off periodic expression logs. Each check-in still stores an expression label. Limit access to the database, snapshots, and exports, and delete them when you no longer need them.
+- **Model limits:** Face matches and liveness decisions can be wrong. Expression labels are estimates based on face images. Review attendance records and security alerts before acting on them.
+
+## Team and license
+
+| Member | Role |
+|---|---|
+| Nguyễn Thành Kiên | Team lead, pipeline integration, and desktop app |
+| Trương Nam Hùng | Face detection and recognition |
+| Bùi Tiến Hưng | Facial expression classification and test coordination |
+| Nguyễn Hữu Hiếu | Liveness detection and evaluation |
+
+The project code is released under the [MIT License](LICENSE).
 
 ## Attribution
 
-- Emotion icons: [Twemoji](https://github.com/twitter/twemoji) by Twitter, Inc. and other contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The expression icons come from [Twemoji](https://github.com/twitter/twemoji#license) by Twitter, Inc. and other contributors. The graphics are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+## References
+
+- Bazarevsky et al. (2019). [BlazeFace: Sub-millisecond Neural Face Detection on Mobile GPUs](https://arxiv.org/abs/1907.05047). Face detector used through MediaPipe.
+- He et al. (2016). [Deep Residual Learning for Image Recognition](https://arxiv.org/abs/1512.03385). ResNet-18 backbone for recognition and expression classification.
+- Howard et al. (2019). [Searching for MobileNetV3](https://arxiv.org/abs/1905.02244). MobileNetV3-Small backbone for liveness detection.
+- Goodfellow et al. (2013). [Challenges in Representation Learning: A Report on Three Machine Learning Contests](https://arxiv.org/abs/1307.0414). Source for the FER-2013 expression dataset.
+- Zhang et al. (2020). [CelebA-Spoof: Large-Scale Face Anti-Spoofing Dataset with Rich Annotations](https://arxiv.org/abs/2007.12342). Public dataset used in liveness experiments.

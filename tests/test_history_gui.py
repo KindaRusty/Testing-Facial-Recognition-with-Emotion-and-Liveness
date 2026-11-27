@@ -125,8 +125,9 @@ def test_frames_without_alert_keep_the_panel_until_it_times_out(app):
 
 
 def test_caption_names_the_visitor():
-    assert caption(_face(visitor_key=5)).startswith("Visitor #5 | REAL")
-    assert caption(_face()).startswith(f"{UNKNOWN} | REAL")
+    label = _face().emotion.label  # name | emotion | type (a stranger has no confidence)
+    assert caption(_face(visitor_key=5)) == f"Visitor #5 | {label} | REAL"
+    assert caption(_face()) == f"{UNKNOWN} | {label} | REAL"
 
 
 def test_history_and_export_buttons_open_their_dialogs(app, db, monkeypatch):

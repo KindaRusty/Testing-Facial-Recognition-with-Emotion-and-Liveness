@@ -7,13 +7,13 @@ paths:
   results_root: results
   database: app_data/smartattend.db
 
-face:                 # Member 1 - detection/alignment
-  size: 112          # side length of the aligned RGB face crop returned by the detector
-  margin: 0.60       # enlarge the face box by 60% per side - MUST match the cropping of the training data
+face: # Member 1 - detection/alignment
+  size: 112 # side length of the aligned RGB face crop returned by the detector
+  margin: 0.60 # enlarge the face box by 60% per side - MUST match the cropping of the training data
   min_confidence: 0.6
 
-recognition:          # Member 1 - embedding, face database, matching
-  model: triplet      # softmax | triplet | arcface - pick the one with the best AUC
+recognition: # Member 1 - embedding, face database, matching
+  model: triplet # softmax | triplet | arcface - pick the one with the best AUC
   backbone: resnet18
   embedding_dim: 512
   remove_maxpool: true  # fallback when the .json next to the weights is missing (training used --remove-maxpool)
@@ -21,53 +21,57 @@ recognition:          # Member 1 - embedding, face database, matching
                       # the 64x64 detector crop is resized to this inside inference
   weights: weights/recognition/triplet_v4_mask_best.pth   # AUC 0.9630, TPR@FPR1% 0.6000 (masked fine-tune of triplet_v4, issue #16 A)
   metric: cosine      # cosine | euclidean
-  threshold: 0.33507  # cosine at FPR=1% for triplet_v4_mask on verification_pairs_val; provisional until the webcam test (#22)
-  adaptive_template: false   # #16 B: true = update the template after a confident REAL login (score >= threshold + 0.1)  
+  threshold: 0.50 # Final deployed threshold from webcam testing (#22); dataset FPR=1% threshold is 0.33507.
+  adaptive_template: false # #16 B: true = update the template after a confident REAL login (score >= threshold + 0.1)
   top_k: 2            # person score = mean of their 2 best registration samples (1 = nearest sample)
   min_margin: 0.05    # best person must beat the 2nd-best person by this much, else Unknown
   min_det_score: 0.7  # recognition quality gate: lower detector score -> "Face unclear", not a guess
   min_sharpness: 40   # ... or Laplacian variance of the crop <= this (registration uses the stricter 80)
 
-liveness:             # Member 2 - liveness detection
+liveness: # Member 2 - liveness detection
   backbone: mobilenetv3_small_100
   input_size: 112
-  weights: weights/liveness/mobilenetv3_v2.pth   # CelebA-Spoof + self-collected; held-out NTK APCER 0.024, BPCER 0.000 (results/tables/liveness_eval.csv)
-  threshold: 0.50     # score = P(real) >= threshold -> REAL
-  smooth_window: 10   # average P(real) over the last N frames of the same tracked face (in the pipeline)
+  weights: weights/liveness/mobilenetv3_v2.pth # CelebA-Spoof + self-collected; held-out NTK APCER 0.024, BPCER 0.000 (results/tables/liveness_eval.csv)
+  threshold: 0.50 # score = P(real) >= threshold -> REAL
+  smooth_window: 10 # average P(real) over the last N frames of the same tracked face (in the pipeline)
 
-emotion:              # Member 3 - emotion recognition
-  backbone: resnet18   # mini_xception | resnet18 (test acc 66.69%, results/tables/emotion_results.csv)
-  input_size: 96      # FER-2013 native size is 48x48 grayscale; ResNet-18 upsamples to 96 inside inference
-  weights: weights/emotion/resnet18_best.pth   # full checkpoint: load ckpt["model_state_dict"]
+emotion: # Member 3 - emotion recognition
+  backbone: resnet18 # mini_xception | resnet18 (test acc 66.69%, results/tables/emotion_results.csv)
+  input_size: 96 # FER-2013 native size is 48x48 grayscale; ResNet-18 upsamples to 96 inside inference
+  weights: weights/emotion/resnet18_best.pth # full checkpoint: load ckpt["model_state_dict"]
   labels: [angry, disgust, fear, happy, sad, surprise, neutral]
-  every_n_frames: 3   # run emotion only every 3rd frame to keep FPS up
-  ema_alpha: 0.50     # EMA smoothing factor per track (alpha=0.50 gives ~300ms response time at every_n_frames=3)
-  center_crop_ratio: 0.56  # Center-crop ratio (0.56 = 63x63 on 112x112) to match FER-2013 tight face distribution
-  neutral_gate_threshold: 0.12  # If sad/angry confidence margin over neutral is < 0.12, default to neutral
+  every_n_frames: 3 # run emotion only every 3rd frame to keep FPS up
+  ema_alpha: 0.50 # EMA smoothing factor per track (alpha=0.50 gives ~300ms response time at every_n_frames=3)
+  center_crop_ratio: 0.56 # Center-crop ratio (0.56 = 63x63 on 112x112) to match FER-2013 tight face distribution
+  neutral_gate_threshold: 0.12 # If sad/angry confidence margin over neutral is < 0.12, default to neutral
 
-app:                  # Member 4 - pipeline integration + GUI
+app: # Member 4 - pipeline integration + GUI
   camera_index: 0
-  use_dummy_models: false           # false = real model for every module whose weights exist, dummy + on-screen warning otherwise
-  attendance_cooldown_minutes: 30   # do not log the same person twice within this window
-  live_frames_required: 8           # face must be REAL for N consecutive frames before logging attendance
-  attendance_vote_window: 8         # identity vote over the last N frames of the same track ...
-  attendance_votes_required: 5      # ... the same employee must win at least this many of them
-  tracker_iou_threshold: 0.3        # min box overlap (IoU) for a face to keep its track id between frames
-  tracker_max_missed: 5             # a track survives this many frames without a detection
-  track_switch_frames: 2            # face stops matching its track's identity this many frames in a row -> new person
-  emotion_log_seconds: 10           # emotion_log: at most one row per identified employee per N seconds (#41); 0 = off
-  debug_scores_csv: ""              # e.g. results/tables/TV4/webcam_scores.csv: log raw scores per face for #22; "" = off
-  registration_samples: 8           # number of captures taken when registering a new person
-  registration_min_det_score: 0.8   # keep a registration photo only if the detector score is >= this
-  registration_min_sharpness: 80    # ... and the Laplacian variance of the face crop is > this (lower = blurry)
-  registration_capture_seconds: 3   # spread the photos over this many seconds (small head turns)
-  registration_timeout_seconds: 20  # give up if not enough good photos arrive within this time
-  unknown_banner_seconds: 2         # show the "Unknown person" banner after an unmatched REAL face stays this long
+  use_dummy_models: false # false = real model for every module whose weights exist, dummy + on-screen warning otherwise
+  attendance_cooldown_minutes: 30 # do not log the same person twice within this window
+  live_frames_required: 8 # face must be REAL for N consecutive frames before logging attendance
+  attendance_vote_window: 8 # identity vote over the last N frames of the same track ...
+  attendance_votes_required: 5 # ... the same employee must win at least this many of them
+  tracker_iou_threshold: 0.3 # min box overlap (IoU) for a face to keep its track id between frames
+  tracker_max_missed: 5 # a track survives this many frames without a detection
+  track_switch_frames: 2 # face stops matching its track's identity this many frames in a row -> new person
+  emotion_log_seconds: 10 # emotion_log: at most one row per identified employee per N seconds (#41); 0 = off
+  debug_scores_csv: "" # e.g. results/tables/TV4/webcam_scores.csv: log raw scores per face for #22; "" = off
+  registration_samples: 8 # number of captures taken when registering a new person
+  registration_min_det_score: 0.8 # keep a registration photo only if the detector score is >= this
+  registration_min_sharpness: 80 # ... and the Laplacian variance of the face crop is > this (lower = blurry)
+  registration_capture_seconds: 3 # spread the photos over this many seconds (small head turns)
+  registration_timeout_seconds: 20 # give up if not enough good photos arrive within this time
+  unknown_banner_seconds: 2 # show the "Unknown person" banner after an unmatched REAL face stays this long
   # Security alerts (Kien's innovation, #53; app/alerts.py)
-  unknown_alert_seconds: 3          # an unmatched REAL face this long becomes a visitor (clustered by embedding) -> alert
-  spoof_alert_seconds: 1.5          # a face SPOOF this long -> spoof_attempt alert
-  visitor_alert_cooldown_seconds: 300  # the same visitor raises at most one alert per N seconds
-  spoof_alert_cooldown_seconds: 30  # at most one spoof_attempt alert per N seconds
-  alert_display_seconds: 8          # how long the red alert panel stays on screen
-  security_snapshot_dir: app_data/unknown   # snapshot of every alert ("" = no snapshots)
-  work_start_time: "09:00"          # Excel report: a first check-in after this time is Late
+  unknown_alert_seconds: 3 # an unmatched REAL face this long becomes a visitor (clustered by embedding) -> alert
+  visitor_threshold:
+    0.70 # cosine between visitors' mean embeddings to call them the same visitor. Stricter than
+    # recognition.threshold: at 0.335 four team members merged into one visitor; at 0.70 none
+    # (same-person centroids 0.83 mean / 0.66 min, different-person 0.52 mean / 0.68 max)
+  spoof_alert_seconds: 1.5 # a face SPOOF this long -> spoof_attempt alert
+  visitor_alert_cooldown_seconds: 300 # the same visitor raises at most one alert per N seconds
+  spoof_alert_cooldown_seconds: 30 # at most one spoof_attempt alert per N seconds
+  alert_display_seconds: 8 # how long the red alert panel stays on screen
+  security_snapshot_dir: app_data/unknown # snapshot of every alert ("" = no snapshots)
+  work_start_time: "09:00" # Excel report: a first check-in after this time is Late

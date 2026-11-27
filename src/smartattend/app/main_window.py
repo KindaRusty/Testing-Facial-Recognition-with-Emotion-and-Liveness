@@ -6,7 +6,9 @@ Layout: docs/members/TV4_LEADER_INTEGRATION.md section 4.3.
 
 from __future__ import annotations
 
+import logging
 import time
+from pathlib import Path
 from typing import Any, Callable
 
 import numpy as np
@@ -26,11 +28,15 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .dialogs import RegisterDialog
-from .overlay import BADGE_STYLES, EMOTION_ICON_SIZE, draw_faces, load_emotion_icons, separator
+from smartattend.common.config import DEFAULT_CONFIG
+
+from .dialogs import RegisterDialog, SettingsDialog
+from .overlay import BADGE_STYLES, EMOTION_ICON_SIZE, draw_faces, load_emotion_icons, match_text, separator
 from .pipeline import FaceResult
 from .registration import DwellTimer, RegistrationSettings
 from .video_thread import ProcessFn, VideoThread
+
+logger = logging.getLogger(__name__)
 
 BUTTON_NAMES = ("Register", "History", "Dashboard", "Export report", "Settings")
 PANEL_WIDTH = 280
@@ -39,11 +45,14 @@ ALERT_STYLE = "background-color: #c62828; color: white;"
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, cfg: dict[str, Any], process_frame: ProcessFn | None = None):
+    def __init__(self, cfg: dict[str, Any], process_frame: ProcessFn | None = None,
+                 config_path: str | Path = DEFAULT_CONFIG):
         super().__init__()
+        self.config_path = Path(config_path)  # Settings > Save writes recognition.threshold here
         # The gallery and database come with the Pipeline; a bare process function (tests) has none
         self.gallery = getattr(process_frame, "gallery", None)
         self.attendance_db = getattr(process_frame, "attendance_db", None)
+        self.gallery_store = getattr(process_frame, "gallery_store", None)  # saves registrations (may be None)
         self.registration = RegistrationSettings.from_config(cfg)
         self.clock: Callable[[], float] = time.monotonic  # replaced in tests
         self._unknown_timer = DwellTimer(float(cfg["app"]["unknown_banner_seconds"]))
@@ -97,6 +106,7 @@ class MainWindow(QMainWindow):
             "History": self.open_history_dialog,
             "Dashboard": self.open_dashboard_dialog,
             "Export report": self.open_export_dialog,
+            "Settings": self.open_settings_dialog,
         }
         for name in BUTTON_NAMES:
             button = self.buttons[name] = QPushButton(name)
@@ -238,12 +248,13 @@ class MainWindow(QMainWindow):
                 name = "SPOOF - not recognised"
             else:
                 name = face.name
+                score = match_text(face)  # "0.63 ≥ 0.60" once the pipeline sets the threshold
                 if face.status == "known":
-                    id_text = f"ID: {face.employee_id}  ({face.match_score:.2f})"
+                    id_text = f"ID: {face.employee_id}  ({score or f'{face.match_score:.2f}'})"
                 elif face.visitor_key is not None:  # clustered stranger (#53)
                     name = f"{face.name} - visitor #{face.visitor_key}"
                 if face.status == "unknown" and face.closest is not None:  # webcam test reads this score (#22)
-                    id_text = f"Closest: {face.closest[0]} ({face.closest[1]:.2f})"
+                    id_text = f"Closest: {score or f'{face.closest[0]} ({face.closest[1]:.2f})'}"
                 if face.emotion is not None:
                     icon_label = face.emotion.label
                     emotion = f"{icon_label.capitalize()} ({float(face.emotion.probs.max()):.2f})"
@@ -316,7 +327,14 @@ class MainWindow(QMainWindow):
                 return
         # The ID cannot be taken here: the dialog checked it and locks the form while capturing
         self.gallery.enroll(dialog.employee_id, dialog.full_name, embeddings)
-        self.statusBar().showMessage(f"Registered {dialog.full_name} ({dialog.employee_id})", 5000)
+        message = f"Registered {dialog.full_name} ({dialog.employee_id})"
+        if self.gallery_store is not None:
+            try:
+                self.gallery_store.save(dialog.employee_id, dialog.full_name, embeddings)
+            except Exception as exc:  # noqa: BLE001 - recognised for this session even if saving fails
+                logger.exception("Could not save the registration of %s", dialog.employee_id)
+                message += f" - NOT saved for next time ({type(exc).__name__}: {exc})"
+        self.statusBar().showMessage(message, 8000)
         dialog.accept()
 
     def confirm_duplicate(self, label: str) -> bool:
@@ -330,6 +348,12 @@ class MainWindow(QMainWindow):
 
     def _name_of(self, employee_id: str) -> str | None:
         return self.gallery.name_of(employee_id) if self.gallery is not None else None
+
+    def open_settings_dialog(self) -> None:
+        if self.gallery is None:
+            self.statusBar().showMessage("Settings: no face gallery attached to the pipeline", 3000)
+            return
+        SettingsDialog(self.gallery, self.config_path, parent=self).exec_()
 
     def open_history_dialog(self) -> None:
         from .history import HistoryDialog
