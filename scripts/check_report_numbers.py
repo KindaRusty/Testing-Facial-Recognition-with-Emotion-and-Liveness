@@ -12,6 +12,7 @@ Edit the CLAIMS below if the report text changes.
 from __future__ import annotations
 
 import csv
+import sys
 from pathlib import Path
 
 TV1 = Path("results/tables/TV1")
@@ -32,7 +33,7 @@ def read(name: str) -> list[dict] | None:
 
 
 def row(rows, model, metric):
-    hits = [r for r in rows if r["model"] == model and r["metric"] == metric]
+    hits = [r for r in rows if r.get("model") == model and r.get("metric") == metric]
     return hits[-1] if hits else None
 
 
@@ -50,7 +51,7 @@ def check(label: str, claimed: float, actual: float | None, decimals: int) -> bo
     return ok
 
 
-def main() -> None:
+def main() -> int:
     bad = 0
 
     print("\n[1] recognition_auc.csv (final table) and recognition_auc_all_runs.csv")
@@ -62,8 +63,9 @@ def main() -> None:
             bad += 1
         else:
             for key, want in (("pairs_file", PAIRS), ("n_pairs", N_PAIRS), ("weights", "triplet_v4_mask_best.pth")):
-                ok = m[key] == want
-                print(f"  {'OK      ' if ok else 'MISMATCH'} {key}: {m[key]}")
+                actual = m.get(key)
+                ok = actual == want
+                print(f"  {'OK      ' if ok else 'MISMATCH'} {key}: {actual}")
                 bad += not ok
             g = lambda k: number(m, k)
             for label, claimed, actual, d in (
@@ -89,8 +91,12 @@ def main() -> None:
             bad += not check("4.1 Triplet v4 EER", 0.091, number(v4, "eer"), 3)
         for model, label, claimed in (("arcface_v1", "ArcFace", 0.678), ("triplet_v4_mask", "v4+mask", 0.881)):
             r = row(allruns, model, "euclidean_raw")
-            if r:
-                bad += not check(f"4.1 un-normalised Euclidean AUC {label}", claimed, number(r, "auc"), 3)
+            bad += not check(
+                f"4.1 un-normalised Euclidean AUC {label}",
+                claimed,
+                number(r, "auc") if r else None,
+                3,
+            )
 
     print("\n[2] masked_auc.csv")
     masked = read("masked_auc.csv")
@@ -102,6 +108,8 @@ def main() -> None:
             ("triplet_v4_mask_best", "both_masked", 0.921),
         ):
             bad += not check(f"4.1 {model} {cond}", claimed, number(by[model], cond) if model in by else None, 3)
+    else:
+        bad += 1
 
     print("\n[3] recognition_operating_points.csv (print only: compare by eye with 'TPR 21.8 %, FPR 0.11 % at 0.50')")
     ops = read("recognition_operating_points.csv")
@@ -114,15 +122,25 @@ def main() -> None:
         with open(WEBCAM, newline="", encoding="utf-8") as f:
             rows = list(csv.DictReader(f))
         n = len(rows)
-        for t, claimed in ((0.335, 0.35), (0.50, 0.325)):
-            wrong = sum(float(r["best_score"]) >= t and r["best_match"] != r["member"] for r in rows) / n
-            bad += not check(f"4.1 wrong-person at {t} ({n} attempts)", claimed, wrong, 3)
+        if n:
+            for t, claimed in ((0.335, 0.35), (0.50, 0.325)):
+                wrong = sum(
+                    float(r.get("best_score", "") or 0) >= t
+                    and r.get("best_match") != r.get("member")
+                    for r in rows
+                ) / n
+                bad += not check(f"4.1 wrong-person at {t} ({n} attempts)", claimed, wrong, 3)
+        else:
+            print("  MISMATCH webcam attempts_log.csv has no attempts")
+            bad += 1
     else:
         print(f"  NOT FOUND: {WEBCAM}. The '35 %' and '32.5 %' in 4.1 have no source file until it is committed")
         print("  (ask your teammate first: it holds their scores). Without it, delete the two numbers.")
+        bad += 1
 
     print(f"\n{'All numbers match.' if not bad else f'{bad} number(s) need attention.'}")
+    return bad
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(1 if main() else 0)
