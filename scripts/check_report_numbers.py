@@ -36,6 +36,11 @@ def row(rows, model, metric):
     return hits[-1] if hits else None
 
 
+def number(values: dict[str, str], key: str) -> float | None:
+    value = (values.get(key) or "").strip()
+    return float(value) if value else None
+
+
 def check(label: str, claimed: float, actual: float | None, decimals: int) -> bool:
     if actual is None:
         print(f"  ?        {label}: report says {claimed}, no value in the files")
@@ -60,7 +65,7 @@ def main() -> None:
                 ok = m[key] == want
                 print(f"  {'OK      ' if ok else 'MISMATCH'} {key}: {m[key]}")
                 bad += not ok
-            g = lambda k: float(m[k])
+            g = lambda k: number(m, k)
             for label, claimed, actual, d in (
                 ("Table 3 AUC v4+mask", 0.963, g("auc"), 3),
                 ("Table 3 EER v4+mask", 0.096, g("eer"), 3),
@@ -75,17 +80,17 @@ def main() -> None:
         ):
             r = row(final, model, "cosine")
             if r:
-                bad += not check(f"4.1 {label} AUC", claimed_auc, float(r["auc"]), 3)
-                bad += not check(f"4.1 {label} EER", claimed_eer, float(r["eer"]), 3)
+                bad += not check(f"4.1 {label} AUC", claimed_auc, number(r, "auc"), 3)
+                bad += not check(f"4.1 {label} EER", claimed_eer, number(r, "eer"), 3)
     if allruns:
         v4 = row(allruns, "triplet_v4", "cosine")
         if v4:
-            bad += not check("4.1 Triplet v4 AUC", 0.965, float(v4["auc"]), 3)
-            bad += not check("4.1 Triplet v4 EER", 0.091, float(v4["eer"]), 3)
+            bad += not check("4.1 Triplet v4 AUC", 0.965, number(v4, "auc"), 3)
+            bad += not check("4.1 Triplet v4 EER", 0.091, number(v4, "eer"), 3)
         for model, label, claimed in (("arcface_v1", "ArcFace", 0.678), ("triplet_v4_mask", "v4+mask", 0.881)):
             r = row(allruns, model, "euclidean_raw")
             if r:
-                bad += not check(f"4.1 un-normalised Euclidean AUC {label}", claimed, float(r["auc"]), 3)
+                bad += not check(f"4.1 un-normalised Euclidean AUC {label}", claimed, number(r, "auc"), 3)
 
     print("\n[2] masked_auc.csv")
     masked = read("masked_auc.csv")
@@ -96,7 +101,7 @@ def main() -> None:
             ("triplet_v4_mask_best", "no_mask", 0.963), ("triplet_v4_mask_best", "one_masked", 0.937),
             ("triplet_v4_mask_best", "both_masked", 0.921),
         ):
-            bad += not check(f"4.1 {model} {cond}", claimed, float(by[model][cond]) if model in by else None, 3)
+            bad += not check(f"4.1 {model} {cond}", claimed, number(by[model], cond) if model in by else None, 3)
 
     print("\n[3] recognition_operating_points.csv (print only: compare by eye with 'TPR 21.8 %, FPR 0.11 % at 0.50')")
     ops = read("recognition_operating_points.csv")
