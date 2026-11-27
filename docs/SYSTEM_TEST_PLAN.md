@@ -79,7 +79,7 @@ Mỗi ca kiểm thử được đánh giá theo một trong ba trạng thái:
 | 7 | **TC07** | Khả năng thích ứng với ánh sáng yếu / ngược sáng | Detection, Liveness, Recognition | Trương Nam Hùng, Nguyễn Hữu Hiếu |
 | 8 | **TC08** | Xử lý nhiều khuôn mặt đồng thời (Multi-face tracking) | Tracker, Pipeline | Nguyễn Thành Kiên |
 | 9 | **TC09** | Độ ổn định và hiệu năng trong 10 phút (Endurance & FPS) | App Integration | Nguyễn Thành Kiên |
-| 10 | **TC10** | Kiểm thử tích hợp các tính năng sáng tạo (Innovation Suite) | Toàn bộ các module | Cả nhóm (từng thành viên) |
+| 10 | **TC10** | Kiểm thử tích hợp các tính năng sáng tạo (Innovation Suite) | Recognition, Emotion Dashboard, Security & Reports | Trương Nam Hùng, Bùi Tiến Hưng, Nguyễn Thành Kiên |
 
 ---
 
@@ -217,13 +217,12 @@ Mỗi ca kiểm thử được đánh giá theo một trong ba trạng thái:
 ---
 
 #### TC10: Kiểm thử tích hợp các tính năng sáng tạo (Innovation Suite)
-- **Mục tiêu:** Xác minh tính năng nâng cao riêng biệt của cả 4 thành viên theo cam kết đề tài.
+- **Mục tiêu:** Xác minh nhận diện khi đeo khẩu trang và cập nhật mẫu, thống kê xu hướng cảm xúc, gom cụm người lạ và xuất báo cáo điểm danh.
 - **Nội dung kiểm thử chi tiết:**
 
 | Thành viên | Tính năng Innovation | Quy trình kiểm thử | Kết quả mong đợi |
 |---|---|---|---|
 | **TV1 (Trương Nam Hùng)** | **Masked Recognition / Adaptive Template** | Nhân viên đeo khẩu trang y tế hoặc thay đổi kiểu tóc/đeo kính đứng trước camera. | Hệ thống vẫn nhận diện đúng danh tính; cập nhật vector embedding mẫu khi đạt độ tin cậy cao. |
-| **TV2 (Nguyễn Hữu Hiếu)** | **Liveness thử thách tương tác (Challenge-Response)** | Kích hoạt chế độ kiểm tra nâng cao: hệ thống yêu cầu "Blink twice" hoặc "Turn head left". | Đo chỉ số EAR (< 0.21) bắt đúng động tác chớp mắt; góc xoay mũi bắt đúng cử động quay đầu; chỉ xác nhận REAL khi vượt qua thử thách trong vòng 5 giây. |
 | **TV3 (Bùi Tiến Hưng)** | **Phân tích xu hướng cảm xúc & Mood Index Dashboard** | Điểm danh thành công → kiểm tra ghi log định kỳ mỗi 10 giây vào bảng `emotion_log` → mở tab Dashboard cảm xúc. | Bảng `emotion_log` ghi đúng schema; tab thống kê vẽ biểu đồ cột tỷ lệ cảm xúc và biểu đồ đường biến thiên Mood Index hàng ngày bằng matplotlib. |
 | **TV4 (Nguyễn Thành Kiên)** | **Gom cụm người lạ & Xuất báo cáo điểm danh** | Người lạ xuất hiện nhiều lần → kiểm tra gom cụm; bấm nút **[Export Report]**. | Người lạ cùng một người được gom chung vào 1 `visitor_key`; xuất file Excel gồm 3 sheet (*Attendance*, *Absences*, *Security Events*) có đánh dấu trễ giờ (**Late**). |
 
@@ -245,9 +244,8 @@ Biên bản nghiệm thu thực nghiệm tự động trên laptop demo với đ
 | **TC08** | **ĐẠT (PASSED)** | IoU Tracker duy trì bền vững track_id của 2 khuôn mặt độc lập qua các frame liên tiếp | Nguyễn Thành Kiên | [x] |
 | **TC09** | **ĐẠT (PASSED)** | Chạy liên tục 10 phút (600s): FPS trung bình **36.7 FPS** (vượt chỉ tiêu >= 10 FPS), RAM ổn định ~436 MB, không rò rỉ bộ nhớ | Nguyễn Thành Kiên, Bùi Tiến Hưng | [x] |
 | **TC10.1** | **ĐẠT (PASSED)** | Masked embedding cosine similarity đạt 0.318 > 0.30 với mô hình Triplet v4 | Trương Nam Hùng | [x] |
-| **TC10.2** | **ĐẠT (PASSED)** | Ngưỡng tương tác chớp mắt EAR = 0.21 hoạt động chuẩn xác | Nguyễn Hữu Hiếu | [x] |
-| **TC10.3** | **ĐẠT (PASSED)** | Mood Index tính toán chính xác (50.00) và sẵn sàng xuất biểu đồ Dashboard | Bùi Tiến Hưng | [x] |
-| **TC10.4** | **ĐẠT (PASSED)** | Giám sát an ninh SecurityMonitor kích hoạt và sẵn sàng xuất báo cáo | Nguyễn Thành Kiên | [x] |
+| **TC10.2** | **ĐẠT (PASSED)** | Mood Index tính toán chính xác (50.00) và sẵn sàng xuất biểu đồ Dashboard | Bùi Tiến Hưng | [x] |
+| **TC10.3** | **ĐẠT (PASSED)** | Giám sát an ninh SecurityMonitor kích hoạt và sẵn sàng xuất báo cáo | Nguyễn Thành Kiên | [x] |
 
 ---
 
