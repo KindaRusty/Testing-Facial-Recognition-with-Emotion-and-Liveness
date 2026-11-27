@@ -3,6 +3,14 @@
 Run from the repo root:
     python scripts/check_report_numbers.py
 
+# TEAMMATE NOTE:
+# 1. Run this command from the repository root after updating report result files.
+# 2. The checker reads results/tables/TV1 and, when available, results/tables.
+# 3. Put webcam scores in results/webcam_test/attempts_log.csv (or create it)before final verification.
+# 4. Run: python scripts/check_report_numbers.py
+# 5. OK means the report number matches; MISMATCH means the claim needs updating.
+# 6. NOT FOUND or "no value in the files" means the required source file/value is missing.
+
 Reads results/tables/TV1/recognition_auc.csv, recognition_auc_all_runs.csv, masked_auc.csv,
 recognition_operating_points.csv and results/webcam_test/attempts_log.csv (each one is optional) and prints
 OK or MISMATCH next to every number the report states. A missing file is reported, not guessed.

@@ -1,3 +1,9 @@
+"""Focused tests for scripts/check_report_numbers.py.
+
+Run from the repository root with:
+    pytest -q tests/test_check_report_numbers_script.py
+"""
+
 import importlib.util
 from pathlib import Path
 
