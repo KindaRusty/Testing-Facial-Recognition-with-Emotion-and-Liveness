@@ -6,7 +6,7 @@ Run from the repo root:
 # TEAMMATE NOTE:
 # 1. Run this command from the repository root after updating report result files.
 # 2. The checker reads results/tables/TV1 and, when available, results/tables.
-# 3. Put webcam scores in results/webcam_test/attempts_log.csv (or create it)before final verification.
+# 3. Put webcam scores in results/webcam_test/attempts_log.csv (or create it) before final verification.
 # 4. Run: python scripts/check_report_numbers.py
 # 5. OK means the report number matches; MISMATCH means the claim needs updating.
 # 6. NOT FOUND or "no value in the files" means the required source file/value is missing.
