@@ -1,6 +1,6 @@
 # Webcam threshold test (issue #22)
 
-**Goal:** choose `recognition.threshold` for the demo model (triplet v4 mask, cosine) using real webcam attempts, and compare it with the threshold chosen on the dataset ROC (FPR = 1%: **0.33507**).
+**Goal:** evaluate `recognition.threshold` for the demo model (triplet v4 mask, cosine) using real webcam attempts, and compare it with the dataset ROC threshold (FPR = 1%: **0.33507**). The current app config uses **0.50** as the final webcam-tested threshold.
 
 **Time:** about 10 minutes per person, on your own laptop and webcam.
 **Privacy:** only embeddings are saved, never face images.
@@ -183,14 +183,15 @@ Limits to mention in the report:
 
 - The unknown test only has the other enrolled members' templates (for example 3), so it understates the rate for a larger company database.
 - With about 80 attempts, 1% is less than one event, so "within 1%" really means "zero bad accepts".
-- The printed "lowest threshold" line is a **floor**. If 0.33507 already gives zero wrong and unknown accepts, keep it. Otherwise raise it to that value or higher.
+- The printed "lowest threshold" line is a **floor**. The dataset threshold 0.33507 is not automatically the deployed threshold; select and document the app threshold from the webcam results.
+- In the current 40-attempt, two-person sample, threshold 0.50 gives 57.5% correct, 32.5% wrong-person, 10% rejected and 85% leave-one-out unknown accepted. The strict 1% false-accept sweep picks 0.80, but that only correctly matches 10% of known attempts. The app keeps 0.50 for demo usability; neither choice is production-validated by this small sample.
 
 ### Commit the result
 
 Set `recognition.threshold` in `configs/config.yaml` and write the source in the commit message:
 
 ```
-recognition.threshold = <value> (triplet_v4_mask cosine; dataset FPR 1% = 0.33507; webcam test: X% correct, Y% wrong, Z% unknown accepted over N attempts)
+recognition.threshold = 0.50 (triplet_v4_mask cosine; 40 attempts, 2 people: correct 57.5%, wrong 32.5%, rejected 10%, leave-one-out unknown accepted 85%; provisional demo setting)
 ```
 
 Keep `results/webcam_test/` for the report (the CSV and the figure are the evidence).

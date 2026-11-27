@@ -4,7 +4,8 @@ Two steps:
 
   table  Pick one run per loss, then write the final results/tables/recognition_auc.csv.
          Needs only the CSVs in results/tables (no torch, no data): runs on any laptop.
-  roc    Draw one ROC figure with the three chosen models (plot_style.py).
+  roc    Draw one ROC figure with the three chosen models (plot_style.py). Use
+         --include-mask to add the deployed triplet_v4_mask checkpoint as a fourth curve.
          Re-embeds verification_pairs_val.txt, so it needs the weights, the data and torch
          (run it in Colab, like evaluate.py).
 
@@ -24,7 +25,8 @@ Examples (repo root):
     python scripts/make_recognition_report.py table
     python scripts/make_recognition_report.py table --triplet-run triplet_v4_mask
     python scripts/make_recognition_report.py roc --weights-dir weights/recognition \\
-        --data-root data/raw/face_kaggle --pairs data/raw/face_kaggle/verification_pairs_val.txt
+        --data-root data/raw/face_kaggle --pairs data/raw/face_kaggle/verification_pairs_val.txt \\
+        --table results/tables/TV1/recognition_auc.csv --figure-dir results/figures/TV1 --include-mask
 """
 
 from __future__ import annotations
@@ -156,31 +158,48 @@ def cmd_roc(args) -> None:
     from smartattend.recognition.evaluate import embed_images, load_embedder, score_views, verification_metrics
 
     results = Path(args.results_dir)
-    final = [r for r in _read(results / "tables" / "recognition_auc.csv") if r["metric"] == "cosine"]
-    if len(final) != len(FAMILIES) or "loss" not in final[0]:
-        raise SystemExit("Run the `table` step first: recognition_auc.csv must be the final 6-row table.")
+    table_path = Path(args.table) if args.table else results / "tables" / "recognition_auc.csv"
+    final = [r for r in _read(table_path) if r.get("metric") == "cosine"]
+    if not final or "loss" not in final[0]:
+        raise SystemExit(f"{table_path} must contain the final recognition table with a `loss` column.")
+
+    selected = []
+    for loss, label in (("Softmax", "Softmax"), ("Triplet", None), ("ArcFace", "ArcFace")):
+        matches = [r for r in final if r.get("loss") == loss]
+        if len(matches) != 1:
+            raise SystemExit(f"Expected one cosine row for loss {loss!r} in {table_path}; found {len(matches)}.")
+        r = matches[0]
+        model_name = r["model"]
+        curve_label = label or ("Triplet v4" if model_name == "triplet_v4" else f"Triplet ({model_name})")
+        selected.append((r, curve_label))
+
+    if args.include_mask:
+        masked = [r for r in final if r.get("model") == "triplet_v4_mask"]
+        if len(masked) != 1:
+            raise SystemExit(f"--include-mask requires one triplet_v4_mask cosine row in {table_path}.")
+        selected.append((masked[0], "Triplet v4 + mask"))
 
     cfg = load_config()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     unique, idx_a, idx_b, labels = index_pairs(read_pairs(args.pairs, args.data_root))
 
     curves = {}
-    for r in final:
+    for r, curve_label in selected:
         model, input_size, _ = load_embedder(Path(args.weights_dir) / r["weights"], device, cfg["recognition"], False)
         emb = embed_images(model, unique, input_size, device, 256, args.workers)
         stats, (fpr, tpr) = verification_metrics(labels, score_views(emb[idx_a], emb[idx_b])["cosine"])
         if abs(stats["auc"] - float(r["auc"])) > 5e-4:
-            print(f"WARNING: {r['loss']} AUC {stats['auc']:.5f} differs from the table ({r['auc']}). Check the weights file.")
-        curves[r["loss"]] = (fpr, tpr, stats["auc"])
-        print(f"{r['loss']:8s} {r['model']:12s} AUC {stats['auc']:.4f}  TPR@FPR1% {stats['tpr_at_fpr1']:.4f}")
+            print(f"WARNING: {curve_label} AUC {stats['auc']:.5f} differs from the table ({r['auc']}). Check the weights file.")
+        curves[curve_label] = (fpr, tpr, stats["auc"])
+        print(f"{curve_label:16s} {r['model']:16s} AUC {stats['auc']:.4f}  TPR@FPR1% {stats['tpr_at_fpr1']:.4f}")
 
     apply_style()
     fig, ax = plot_roc(curves, title="ROC on verification_pairs_val (cosine)")
-    # The three models have almost the same TPR at FPR = 1% (0.57-0.58), so dots would overlap
-    # and look like only one model was marked. A guide line shows where that operating point is.
+    # A guide line marks the low-FPR operating region, where the model curves are close together.
     ax.axvline(0.01, color="#8a8984", linestyle=":", linewidth=1.2, label="FPR = 1%")
     ax.legend(loc="lower right")
-    out = save_fig(fig, "roc_recognition", root=results / "figures")
+    figure_dir = Path(args.figure_dir) if args.figure_dir else results / "figures"
+    out = save_fig(fig, "roc_recognition", root=figure_dir)
     print(f"Saved {out}  (euclidean on unit vectors gives the same curve)")
 
 
@@ -196,10 +215,13 @@ def main() -> None:
 
     r = sub.add_parser("roc", help="draw results/figures/roc_recognition.png (needs torch, weights, data)")
     r.add_argument("--results-dir", default="results")
+    r.add_argument("--table", default=None, help="recognition CSV to plot (defaults to results/tables/recognition_auc.csv)")
+    r.add_argument("--figure-dir", default=None, help="output folder (defaults to results/figures)")
     r.add_argument("--weights-dir", required=True, help="folder holding the *_best.pth (and .json) files")
     r.add_argument("--data-root", required=True)
     r.add_argument("--pairs", required=True, help="verification_pairs_val.txt")
     r.add_argument("--workers", type=int, default=2)
+    r.add_argument("--include-mask", action="store_true", help="add the triplet_v4_mask curve as a fourth model")
     r.set_defaults(func=cmd_roc)
 
     args = p.parse_args()

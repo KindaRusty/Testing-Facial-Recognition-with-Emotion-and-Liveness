@@ -46,7 +46,7 @@ The order of the stages is a design decision:
 
 **Module interfaces.** The four modules were built in parallel against one set of abstract interfaces (`common/interfaces.py`): every model receives the same 112×112 RGB crop and returns a fixed result type (liveness: P(real); recognition: a 512-d vector; emotion: 7 probabilities). Each module could be replaced by a dummy until its weights existed, so the application was tested end to end from week 1. A model loader falls back to the dummy with a red on-screen warning, so a demo can never run on a dummy unnoticed.
 
-**Open-set matching.** An identity is accepted only if (1) its cosine score is at least the threshold, 0.335 (FPR = 1 % on `verification_pairs_val` for the deployed triplet_v4_mask model) [TODO: final value after the webcam test, #22]; (2) the person's score, the mean of their two best registration samples, beats the second-best person by 0.05; and (3) the crop is sharp and confidently detected, otherwise it is shown as "Face unclear" instead of guessed.
+**Open-set matching.** An identity is accepted only if (1) its cosine score is at least the current demo threshold, 0.50; (2) the person's score, the mean of their two best registration samples, beats the second-best person by 0.05; and (3) the crop is sharp and confidently detected, otherwise it is shown as "Face unclear" instead of guessed. On `verification_pairs_val`, the deployed `triplet_v4_mask` checkpoint has an EER of 0.09574 at cosine threshold 0.16652; the dataset threshold at FPR = 1 % is 0.33507. Neither dataset operating point is the app's final threshold, and the webcam sample below is too small to validate 0.50 for production use.
 
 **Registration.** A live face that matches nobody for 2 s triggers a registration banner. The app captures 8 samples over about 3 s (each REAL, detector score ≥ 0.8, sharp), warns if they already match an existing employee, and stores only the embeddings.
 
@@ -133,11 +133,13 @@ The epoch with the lowest mean HTER over the CelebA-Spoof validation set and NTK
 | Softmax | cosine / Euclidean | 0.9507 | 0.108 | 0.583 |
 | Triplet v4 | cosine / Euclidean | **0.9648** | **0.091** | 0.589 |
 | ArcFace | cosine / Euclidean | 0.9336 | 0.139 | 0.574 |
-| Triplet v4 + mask (deployed) | cosine | 0.9630 | [TODO: Hùng] | **0.600** |
+| Triplet v4 + mask (deployed) | cosine | 0.9630 | 0.096 | **0.600** |
 
-[**Figure 3.** ROC curves of the three losses (cosine) with the FPR = 1 % line. TODO (Hùng): regenerate `roc_recognition.png` with Triplet v4 instead of v3 (and add v4 + mask).]
+[**Figure 3.** ROC curves of Softmax, Triplet v4, ArcFace, and Triplet v4 + mask (cosine), with the FPR = 1 % line. TODO (Hùng): regenerate `roc_recognition.png`; the current image still shows Triplet v3 and omits the mask fine-tune.]
 
-[TODO (Hùng): write the discussion. Required: why Triplet wins and ArcFace loses here (explain, do not just state); why cosine and Euclidean give identical AUC on L2-normalised embeddings and what unnormalised Euclidean does (`euclidean_raw` rows); what the masked fine-tune costs on normal faces and gains on masked faces (#16 A numbers); webcam result from #22 (correct, wrong-person and unknown-accepted rates) and the final threshold.]
+**Webcam threshold test (#22).** Across 40 attempts from two enrolled members, the current demo threshold of 0.50 correctly matched 23 (57.5%), matched the wrong member 13 times (32.5%), and rejected 4 (10%). The leave-one-out proxy for an unregistered visitor was accepted 34/40 times (85%); this is not a test with actual unknown visitors. At the dataset threshold 0.33507, the rates were 60% correct, 35% wrong-member, 5% rejected, and 95% leave-one-out accepted. A strict sweep threshold of 0.80 reduced wrong-member and leave-one-out accepts to zero, but correctly matched only 4/40 attempts (10%). We retain 0.50 for the demo usability trade-off only; these two-person results are not production validation.
+
+[TODO (Hùng): write the remaining discussion. Required: why Triplet wins and ArcFace loses here (explain, do not just state); why cosine and Euclidean give identical AUC on L2-normalised embeddings and what unnormalised Euclidean does (`euclidean_raw` rows); what the masked fine-tune costs on normal faces and gains on masked faces (#16 A numbers).]
 
 ### 4.2 Liveness
 <!-- Hiếu · budget 280 words -->

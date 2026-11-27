@@ -18,6 +18,7 @@ check = module.check
 number = module.number
 operating_point = module.operating_point
 row = module.row
+webcam_rates = module.webcam_rates
 
 
 def test_number_handles_missing_and_blank_values():
@@ -42,6 +43,18 @@ def test_operating_point_matches_threshold_as_number():
     ]
     assert operating_point(rows, 0.5)["tpr"] == "0.2183"
     assert operating_point(rows, 0.335) is None
+
+
+def test_webcam_rates_include_leave_one_out_acceptance():
+    rows = [
+        {"member": "hung", "best_match": "hung", "best_score": "0.8000",
+         "score_hung": "0.8000", "score_teammate": "0.7000"},
+        {"member": "teammate", "best_match": "hung", "best_score": "0.6000",
+         "score_hung": "0.6000", "score_teammate": "0.4000"},
+    ]
+    assert webcam_rates(rows, 0.5) == {
+        "correct": 0.5, "wrong": 0.5, "rejected": 0.0, "unknown": 1.0,
+    }
 
 
 def test_check_reports_missing_value(capsys):

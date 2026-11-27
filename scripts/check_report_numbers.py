@@ -60,6 +60,39 @@ def operating_point(rows: list[dict], threshold: float) -> dict | None:
     return None
 
 
+def webcam_rates(rows: list[dict], threshold: float) -> dict[str, float] | None:
+    if not rows:
+        return None
+    score_columns = [key for key in rows[0] if key.startswith("score_")]
+    if len(score_columns) < 2:
+        return None
+
+    correct = wrong = rejected = unknown = 0
+    for r in rows:
+        score = float(r["best_score"])
+        accepted = score >= threshold
+        if accepted and r["best_match"] == r["member"]:
+            correct += 1
+        elif accepted:
+            wrong += 1
+        else:
+            rejected += 1
+
+        own_column = f"score_{r['member']}"
+        other_scores = [float(r[key]) for key in score_columns if key != own_column]
+        if not other_scores:
+            return None
+        unknown += max(other_scores) >= threshold
+
+    n = len(rows)
+    return {
+        "correct": correct / n,
+        "wrong": wrong / n,
+        "rejected": rejected / n,
+        "unknown": unknown / n,
+    }
+
+
 def check(label: str, claimed: float, actual: float | None, decimals: int) -> bool:
     if actual is None:
         print(f"  ?        {label}: report says {claimed}, no value in the files")
@@ -88,18 +121,13 @@ def main() -> int:
             g = lambda k: number(m, k)
             for label, claimed, actual, d in (
                 ("Table 3 AUC v4+mask", 0.963, g("auc"), 3),
+                ("Table 3 EER v4+mask", 0.096, g("eer"), 3),
                 ("Table 3 TPR@FPR1% v4+mask", 0.600, g("tpr_at_fpr1"), 3),
                 ("3.2 threshold at FPR 1 %", 0.335, g("thr_fpr1"), 3),
+                ("3.2 threshold at EER", 0.16652, g("thr_eer"), 5),
                 ("3.2 / 4.1 genuine pairs accepted at FPR 1 %", 0.60, g("tpr_at_fpr1"), 2),
             ):
                 bad += not check(label, claimed, actual, d)
-            for key, label in (("eer", "Table 3 EER v4+mask"), ("thr_eer", "Table 3 threshold at EER")):
-                actual = g(key)
-                if actual is None:
-                    print(f"  TODO    {label}: evaluate triplet_v4_mask_best.pth and fill the blank in Table 3")
-                    bad += 1
-                else:
-                    print(f"  SOURCE  {label}: {actual:.5f} (copy this value into the report)")
         for model, label, claimed_auc, claimed_eer in (
             ("softmax", "Softmax", 0.951, 0.108), ("arcface_v1", "ArcFace", 0.934, 0.139),
         ):
@@ -153,24 +181,38 @@ def main() -> int:
 
     print("\n[4] Figure 3 ROC image")
     if ROC_FIGURE.is_file():
-        print(f"  FOUND   {ROC_FIGURE}; visually confirm this is the image embedded in the report")
+        print(
+            f"  FOUND   {ROC_FIGURE}; visually confirm it shows Softmax, Triplet v4, "
+            "ArcFace, and Triplet v4 + mask (not the older Triplet v3 figure), "
+            "and matches the image embedded in the report"
+        )
     else:
         print(f"  TODO    missing {ROC_FIGURE}")
         bad += 1
 
-    print("\n[5] webcam attempts_log.csv: wrong-person share")
+    print("\n[5] webcam attempts_log.csv: match/reject/leave-one-out rates")
     if WEBCAM.is_file():
         with open(WEBCAM, newline="", encoding="utf-8") as f:
             rows = list(csv.DictReader(f))
         n = len(rows)
         if n:
-            for t, claimed in ((0.335, 0.35), (0.50, 0.325)):
-                wrong = sum(
-                    float(r.get("best_score", "") or 0) >= t
-                    and r.get("best_match") != r.get("member")
-                    for r in rows
-                ) / n
-                bad += not check(f"4.1 wrong-person at {t} ({n} attempts)", claimed, wrong, 3)
+            for threshold, claimed in (
+                (0.33507, {"correct": 0.60, "wrong": 0.35, "rejected": 0.05, "unknown": 0.95}),
+                (0.50, {"correct": 0.575, "wrong": 0.325, "rejected": 0.10, "unknown": 0.85}),
+                (0.80, {"correct": 0.10, "wrong": 0.0, "rejected": 0.90, "unknown": 0.0}),
+            ):
+                rates = webcam_rates(rows, threshold)
+                if rates is None:
+                    print(f"  TODO    cannot calculate all webcam rates at {threshold}: score columns are missing")
+                    bad += 1
+                    continue
+                for metric, want in claimed.items():
+                    bad += not check(
+                        f"webcam {metric} at {threshold} ({n} attempts)",
+                        want,
+                        rates[metric],
+                        3,
+                    )
         else:
             print("  MISMATCH webcam attempts_log.csv has no attempts")
             bad += 1
