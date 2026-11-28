@@ -13,9 +13,9 @@ Usage (repo root, `pip install -e .` already done):
     python -m smartattend.recognition.train --loss triplet --dev-pairs data/processed/dev_pairs_val.txt
 
     # masked-face fine-tuning from the selected Triplet v4 checkpoint
-    python -m smartattend.recognition.train --loss triplet --run-name triplet_v4_masked \
+    python -m smartattend.recognition.train --loss triplet --run-name triplet_v4_mask \
         --init-weights weights/recognition/triplet_v4_best.pth --mask-prob 0.5 \
-        --lr 1e-3 --margin 0.2 --epochs 5 --remove-maxpool \
+        --lr 2e-5 --margin 0.2 --weight-decay 0 --epochs 5 --remove-maxpool --no-pretrained \
         --dev-pairs data/processed/dev_pairs_val.txt
 
     # ArcFace from the softmax weights, margin ramped 0 -> 0.5 over the first epochs

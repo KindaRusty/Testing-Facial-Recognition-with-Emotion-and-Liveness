@@ -1,36 +1,34 @@
-"""Registration dialog (issue #47, TV4 plan section 4.4).
-
-The dialog only collects the name / employee ID and shows capture progress. The capture
-itself runs in VideoThread, and the duplicate check + enroll are done by MainWindow,
-which owns the gallery (InMemoryGallery today, Hung's FaceDatabase later).
-"""
+"""Registration and application settings dialogs."""
 
 from __future__ import annotations
 
-from typing import Callable
+import re
+from pathlib import Path
+from typing import Callable, Sequence
 
-from PyQt5.QtCore import pyqtSignal
+import numpy as np
+from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import (
     QDialog,
+    QDoubleSpinBox,
     QFormLayout,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
+    QWidget,
 )
 
-HINT_START = "Look at the camera, then turn your head slightly left/right"
+HINT_START = "Look at the camera. Automatic capture is starting."
 
 
 class RegisterDialog(QDialog):
-    """Full name + Employee ID form with a 0/N photo progress bar.
-
-    Flow: [Start capture] validates the form and emits capture_requested; the window then
-    feeds set_progress() until it calls accept() (success) or capture_failed() (retry).
-    Closing the dialog while capturing emits capture_cancelled.
-    """
+    """Collect the person's details, show capture progress, and preview the accepted photos."""
 
     capture_requested = pyqtSignal(str, str)  # employee_id, name
     capture_cancelled = pyqtSignal()
@@ -59,22 +57,30 @@ class RegisterDialog(QDialog):
         self.progress.setRange(0, n_samples)
         self.progress.setValue(0)
         self.progress.setFormat(f"%v/{n_samples} photos")
+        self.photo_preview = QScrollArea()
+        self.photo_preview.setWidgetResizable(True)
+        self.photo_preview.hide()
 
-        self.start_button = QPushButton("Start capture")
+        self.start_button = QPushButton("Start auto capture")
         self.start_button.setDefault(True)
         self.start_button.clicked.connect(self._on_start)
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.clicked.connect(self.reject)
+        self.done_button = QPushButton("Done")
+        self.done_button.clicked.connect(self.accept)
+        self.done_button.hide()
         buttons = QHBoxLayout()
         buttons.addStretch()
         buttons.addWidget(self.start_button)
         buttons.addWidget(self.cancel_button)
+        buttons.addWidget(self.done_button)
 
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.error_label)
         layout.addWidget(self.hint_label)
         layout.addWidget(self.progress)
+        layout.addWidget(self.photo_preview)
         layout.addLayout(buttons)
 
     @property
@@ -101,6 +107,11 @@ class RegisterDialog(QDialog):
             self.error_label.setText(error)
             return
         self.error_label.setText("")
+        self.photo_preview.hide()
+        previous_photos = self.photo_preview.takeWidget()
+        if previous_photos is not None:
+            previous_photos.deleteLater()
+        self.adjustSize()
         self._set_capturing(True)
         self.set_progress(0, self.n_samples, HINT_START)
         self.capture_requested.emit(self.employee_id, self.full_name)
@@ -109,11 +120,52 @@ class RegisterDialog(QDialog):
         self.progress.setValue(min(accepted, needed))
         self.hint_label.setText(hint)
 
+    def show_photos(self, photos: Sequence[np.ndarray]) -> None:
+        """Display the accepted RGB face photos in capture order."""
+        columns = 4
+        thumbnail_size = 112
+        spacing = 8
+        content = QWidget()
+        grid = QGridLayout(content)
+        grid.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
+        grid.setContentsMargins(spacing, spacing, spacing, spacing)
+        grid.setSpacing(spacing)
+        for index, photo in enumerate(photos):
+            height, width = photo.shape[:2]
+            image = QImage(photo.data, width, height, photo.strides[0], QImage.Format_RGB888)
+            thumbnail = QLabel()
+            thumbnail.setAlignment(Qt.AlignCenter)
+            thumbnail.setFixedSize(thumbnail_size, thumbnail_size)
+            thumbnail.setAccessibleName(f"Photo {index + 1}")
+            thumbnail.setPixmap(QPixmap.fromImage(image).scaled(
+                thumbnail_size, thumbnail_size, Qt.KeepAspectRatio, Qt.SmoothTransformation,
+            ))
+            grid.addWidget(thumbnail, *divmod(index, columns))
+
+        visible_rows = min(2, (len(photos) + columns - 1) // columns)
+        self.photo_preview.setMinimumWidth(min(len(photos), columns) * (thumbnail_size + spacing) + 28)
+        self.photo_preview.setFixedHeight(visible_rows * (thumbnail_size + spacing) + spacing + 4)
+        self.photo_preview.setWidget(content)
+        self.photo_preview.show()
+        self.adjustSize()
+
+    def registration_saved(self, message: str) -> None:
+        self.capturing = False
+        self.hint_label.setText(message)
+        self.start_button.hide()
+        self.cancel_button.hide()
+        self.done_button.show()
+        self.done_button.setDefault(True)
+        self.done_button.setFocus()
+
     def capture_failed(self, message: str) -> None:
         """Show why the capture stopped and let the user edit the form and try again."""
         self._set_capturing(False)
-        self.progress.setValue(0)
-        self.hint_label.setText("")
+        if self.photo_preview.isHidden():
+            self.progress.setValue(0)
+            self.hint_label.clear()
+        else:
+            self.hint_label.setText("Captured photos")
         self.error_label.setText(message)
 
     def _set_capturing(self, capturing: bool) -> None:
@@ -127,3 +179,87 @@ class RegisterDialog(QDialog):
             self.capturing = False
             self.capture_cancelled.emit()
         super().reject()
+
+
+def write_recognition_threshold(config_path: str | Path, threshold: float) -> None:
+    """Replace the value of `recognition.threshold` in config.yaml, keeping every comment and line.
+
+    Edits the text rather than dumping YAML, so the hand-written comments survive. Only the
+    `threshold:` line inside the `recognition:` block is touched (liveness has one too).
+    """
+    path = Path(config_path)
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    in_block = False
+    for i, line in enumerate(lines):
+        if re.match(r"^\S", line):  # a top-level key starts a new block
+            in_block = line.startswith("recognition:")
+            continue
+        match = re.match(r"^(\s+threshold:\s*)[-+0-9.eE]+", line)
+        if in_block and match:
+            lines[i] = f"{match.group(1)}{threshold:.2f}{line[match.end():]}"
+            path.write_text("".join(lines), encoding="utf-8")
+            return
+    raise ValueError(f"No recognition.threshold line in {path}")
+
+
+class SettingsDialog(QDialog):
+    """Recognition threshold, applied to the gallery live so it can be tuned in front of the camera.
+
+    Every face box shows "score ≥ threshold" (or "<"), so raising the value until a second person's
+    box turns yellow while the registered person stays green finds a working threshold.
+    [Save to config.yaml] keeps it for the next start; otherwise it lasts until the app closes.
+    """
+
+    def __init__(self, gallery, config_path: str | Path, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Settings")
+        self.gallery = gallery
+        self.config_path = Path(config_path)
+        self.original = gallery.threshold
+
+        self.threshold_spin = QDoubleSpinBox()
+        cosine = gallery.metric == "cosine"
+        self.threshold_spin.setRange(0.0, 1.0 if cosine else 4.0)
+        self.threshold_spin.setSingleStep(0.01)
+        self.threshold_spin.setDecimals(2)
+        self.threshold_spin.setValue(gallery.threshold)
+        self.threshold_spin.valueChanged.connect(self.gallery.set_threshold)  # live: next frame uses it
+        form = QFormLayout()
+        form.addRow(f"Recognition threshold ({gallery.metric}):", self.threshold_spin)
+
+        rule = "a face is accepted when score ≥ threshold" if cosine else "accepted when distance ≤ threshold"
+        hint = f"Applied immediately; {rule}. Raise it if a stranger gets a green box."
+        if len(gallery) == 1:
+            hint += ("\nOnly 1 person is registered, so the margin check (best vs second-best person) "
+                     "cannot help: the threshold alone separates them from everybody else.")
+        self.hint_label = QLabel(hint)
+        self.hint_label.setWordWrap(True)
+        self.status_label = QLabel("")
+        self.status_label.setWordWrap(True)
+
+        self.save_button = QPushButton("Save to config.yaml")
+        self.save_button.clicked.connect(self.save)
+        self.reset_button = QPushButton("Reset")
+        self.reset_button.clicked.connect(lambda: self.threshold_spin.setValue(self.original))
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(self.accept)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.reset_button)
+        buttons.addStretch()
+        buttons.addWidget(self.save_button)
+        buttons.addWidget(close_button)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(self.hint_label)
+        layout.addWidget(self.status_label)
+        layout.addLayout(buttons)
+
+    def save(self) -> None:
+        value = self.threshold_spin.value()
+        try:
+            write_recognition_threshold(self.config_path, value)
+        except (OSError, ValueError) as exc:
+            self.status_label.setText(f"Not saved: {exc}")
+            return
+        self.status_label.setText(f"Saved recognition.threshold = {value:.2f} to {self.config_path.name}")

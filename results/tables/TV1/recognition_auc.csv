@@ -7,4 +7,4 @@ arcface_v1,verification_pairs_val.txt,8805,cosine,0.93356,0.1389,0.57381,0.12028
 arcface_v1,verification_pairs_val.txt,8805,euclidean,0.93356,0.1389,0.57381,1.32644,1.20479,64,arcface_v1_best.pth,ArcFace,,
 triplet_v4,verification_pairs_val.txt,8805,cosine,0.96482,0.09063,0.58864,0.18037,0.3611,64,triplet_v4_best.pth,Triplet,,
 triplet_v4,verification_pairs_val.txt,8805,euclidean,0.96482,0.09063,0.58864,1.28034,1.1304,64,triplet_v4_best.pth,Triplet,,
-triplet_v4_mask,verification_pairs_val.txt,8805,cosine,0.9630,,0.6000,,0.33507,64,triplet_v4_mask_best.pth,Triplet + mask fine-tune (deployed),,
+triplet_v4_mask,verification_pairs_val.txt,8805,cosine,0.9630,0.09574,0.6000,0.16652,0.33507,64,triplet_v4_mask_best.pth,Triplet + mask fine-tune (deployed),,
