@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="542" viewBox="0 0 1080 542" role="img" aria-labelledby="title desc">
+  <title id="title">SmartAttend workflow</title>
+  <desc id="desc">Webcam frames pass through face detection, tracking, and liveness checks. Spoofs can raise alerts. Live faces are matched and receive an expression label. Attendance, expressions, and security events feed history, the dashboard, and Excel reports.</desc>
+  <rect x="1" y="1" width="1078" height="540" rx="18" fill="#f8fafc" stroke="#cdd8e5"/>
+
+  <g fill="none" stroke="#546985" stroke-width="2">
+    <path d="M196 92H232"/>
+    <path d="M408 92H444"/>
+    <path d="M620 92H656"/>
+    <path d="M832 92H868"/>
+    <path d="M534 130V179"/>
+    <path d="M958 130V179"/>
+    <path d="M534 253V286"/>
+    <path d="M958 253V271H648V286"/>
+    <path d="M534 360V389H321V417"/>
+    <path d="M534 360V417"/>
+    <path d="M534 389H746V417"/>
+  </g>
+  <g fill="#546985">
+    <path d="M232 92l-8-4v8z M444 92l-8-4v8z M656 92l-8-4v8z M868 92l-8-4v8z"/>
+    <path d="M534 179l-4-8h8z M958 179l-4-8h8z M534 286l-4-8h8z M648 286l-4-8h8z"/>
+    <path d="M321 417l-4-8h8z M534 417l-4-8h8z M746 417l-4-8h8z"/>
+  </g>
+
+  <g stroke-width="1.5">
+    <g fill="#edf3fa" stroke="#a7bcd4">
+      <rect x="24" y="54" width="172" height="76" rx="10"/>
+      <rect x="236" y="54" width="172" height="76" rx="10"/>
+      <rect x="448" y="54" width="172" height="76" rx="10"/>
+      <rect x="660" y="54" width="172" height="76" rx="10"/>
+      <rect x="872" y="54" width="172" height="76" rx="10"/>
+    </g>
+    <rect x="431" y="181" width="206" height="72" rx="10" fill="#fef1ef" stroke="#d7a49d"/>
+    <rect x="842" y="181" width="214" height="72" rx="10" fill="#eaf6ef" stroke="#9cbfaa"/>
+    <rect x="367" y="288" width="334" height="72" rx="10" fill="#e9eff8" stroke="#a7bcd4"/>
+    <g fill="#fff" stroke="#a7bcd4">
+      <rect x="235" y="419" width="172" height="76" rx="10"/>
+      <rect x="448" y="419" width="172" height="76" rx="10"/>
+      <rect x="660" y="419" width="172" height="76" rx="10"/>
+    </g>
+  </g>
+
+  <g fill="#182940" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle">
+    <g font-size="17" font-weight="700">
+      <text x="110" y="86">Webcam</text>
+      <text x="322" y="86">Detect and track</text>
+      <text x="534" y="86">Check liveness</text>
+      <text x="746" y="86">Match face</text>
+      <text x="958" y="86">Predict expression</text>
+      <text x="534" y="211">Flag suspected spoof</text>
+      <text x="949" y="211">Apply check-in rules</text>
+      <text x="534" y="318">Local SQLite records</text>
+      <text x="321" y="451">History</text>
+      <text x="534" y="451">Dashboard</text>
+      <text x="746" y="451">Excel export</text>
+    </g>
+    <g font-size="14" fill="#43566e">
+      <text x="110" y="108">Live video frames</text>
+      <text x="322" y="108">MediaPipe and IoU</text>
+      <text x="534" y="108">MobileNetV3-Small</text>
+      <text x="746" y="108">Registered profiles</text>
+      <text x="958" y="108">Seven class labels</text>
+      <text x="534" y="232">May raise a security alert</text>
+      <text x="949" y="232">Identity votes and cooldown</text>
+      <text x="534" y="339">Attendance, emotion logs, security events</text>
+      <text x="321" y="473">Check-ins and alerts</text>
+      <text x="534" y="473">Expression trends</text>
+      <text x="746" y="473">Attendance and security</text>
+    </g>
+    <text x="639" y="79" font-size="11" font-weight="700" fill="#25604a">REAL</text>
+    <text x="572" y="155" font-size="12" font-weight="700" fill="#8a3930">SPOOF</text>
+  </g>
+</svg>

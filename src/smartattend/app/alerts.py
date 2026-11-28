@@ -5,8 +5,11 @@ TV4 plan section 5. The pipeline calls `update(results, frame_bgr, now)` once pe
 Unknown visitors
     A track is a stranger once its face stays REAL and unmatched ("unknown", not "Face unclear") for
     `unknown_alert_seconds`. Its embeddings over that time are averaged and compared with the
-    visitors seen before, using the same metric and threshold as the face gallery: a match reuses
-    that visitor's `visitor_key`, otherwise a new key is created. So one stranger standing in front
+    visitors seen before (same metric as the face gallery, threshold `app.visitor_threshold`): a match
+    reuses that visitor's `visitor_key`, otherwise a new key is created. The visitor threshold is
+    stricter than recognition.threshold because it compares averaged webcam embeddings, which are
+    far more alike than single dataset frames: at the recognition threshold (0.335) four different
+    team members were merged into one visitor, at 0.70 none were (12 visits, 4 people). So one stranger standing in front
     of the camera for a minute (or leaving and coming back) is one visitor, not 900 events.
     A visitor raises at most one alert per `visitor_alert_cooldown_seconds`.
 
@@ -22,19 +25,16 @@ short gaps (< `grace_seconds`, detector flicker or one "Face unclear" frame) do 
 """
 
 from __future__ import annotations
-
-import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable
-
-import cv2
-import numpy as np
-
 from smartattend.common.config import resolve
 from smartattend.common.metrics import l2_normalize, similarity_score
 
+import logging
+import cv2
+import numpy as np
 if TYPE_CHECKING:
     from .attendance_db import AttendanceDB
     from .pipeline import FaceResult
@@ -43,27 +43,21 @@ logger = logging.getLogger(__name__)
 
 UNKNOWN_EVENT = "unknown"
 SPOOF_EVENT = "spoof_attempt"
-SNAPSHOT_CONTEXT = 0.5  # the snapshot adds this fraction of the box size on each side
-
-
+SNAPSHOT_CONTEXT = 0.5  # the snapshot adds this fraction of the box size on each side for better covering of the face and its context
 @dataclass
 class SecurityAlert:
-    event_type: str  # "unknown" | "spoof_attempt"
+    event_type: str  # "unknown" or "spoof_attempt"
     visitor_key: int
     timestamp: datetime
     track_id: int | None
     snapshot_path: Path | None = None
     new_visitor: bool = False  # first time this stranger is seen (unknown alerts only)
-
-
 @dataclass
 class _Visitor:
     key: int
     centroid: np.ndarray  # L2-normalised mean embedding
     n: int  # number of embeddings averaged into the centroid
     last_alert: datetime | None = None
-
-
 @dataclass
 class _TrackState:
     unknown_since: datetime | None = None
@@ -74,20 +68,17 @@ class _TrackState:
     spoof_since: datetime | None = None
     last_spoof: datetime | None = None
     spoof_reported: bool = False
-
     def reset_unknown(self) -> None:
         self.unknown_since = self.last_unknown = self.emb_sum = self.visitor_key = None
         self.emb_n = 0
-
     def reset_spoof(self) -> None:
         self.spoof_since = self.last_spoof = None
         self.spoof_reported = False
 
-
 @dataclass
 class SecuritySettings:
     metric: str = "cosine"
-    threshold: float = 0.45  # same value as recognition.threshold
+    threshold: float = 0.45  # app.visitor_threshold (falls back to recognition.threshold)
     unknown_alert_seconds: float = 3.0
     spoof_alert_seconds: float = 1.5
     visitor_alert_cooldown_seconds: float = 300.0
@@ -96,12 +87,13 @@ class SecuritySettings:
     snapshot_dir: Path | None = None
 
     @classmethod
+
     def from_config(cls, cfg: dict[str, Any]) -> SecuritySettings:
         rec, app = cfg["recognition"], cfg["app"]
         snapshot_dir = app.get("security_snapshot_dir", "app_data/unknown")
         return cls(
             metric=rec["metric"],
-            threshold=float(rec["threshold"]),
+            threshold=float(app.get("visitor_threshold", rec["threshold"])),
             unknown_alert_seconds=float(app.get("unknown_alert_seconds", 3.0)),
             spoof_alert_seconds=float(app.get("spoof_alert_seconds", 1.5)),
             visitor_alert_cooldown_seconds=float(app.get("visitor_alert_cooldown_seconds", 300.0)),
@@ -164,8 +156,9 @@ class SecurityMonitor:
             state.reset_unknown()
             state.unknown_since = now
         state.last_unknown = now
-        emb = l2_normalize(np.asarray(result.embedding, dtype=np.float32).reshape(-1))
-        state.emb_sum = emb if state.emb_sum is None else state.emb_sum + emb
+        # FaceEmbedder.embed already returns L2-normalised vectors, so no per-frame normalisation here
+        emb = np.asarray(result.embedding, dtype=np.float32).reshape(-1)
+        state.emb_sum = emb.copy() if state.emb_sum is None else state.emb_sum + emb
         state.emb_n += 1
 
         if state.visitor_key is not None:
@@ -173,7 +166,8 @@ class SecurityMonitor:
         if (now - state.unknown_since).total_seconds() < self.settings.unknown_alert_seconds:
             return None
 
-        visitor, new = self._match_or_add(l2_normalize(state.emb_sum / state.emb_n), state.emb_n)
+        # The mean's direction equals the sum's, so dividing by emb_n before normalising is not needed
+        visitor, new = self._match_or_add(l2_normalize(state.emb_sum), state.emb_n)
         state.visitor_key = visitor.key
         last = visitor.last_alert
         if last is not None and (now - last).total_seconds() < self.settings.visitor_alert_cooldown_seconds:

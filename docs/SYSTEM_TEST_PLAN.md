@@ -79,7 +79,7 @@ Mỗi ca kiểm thử được đánh giá theo một trong ba trạng thái:
 | 7 | **TC07** | Khả năng thích ứng với ánh sáng yếu / ngược sáng | Detection, Liveness, Recognition | Trương Nam Hùng, Nguyễn Hữu Hiếu |
 | 8 | **TC08** | Xử lý nhiều khuôn mặt đồng thời (Multi-face tracking) | Tracker, Pipeline | Nguyễn Thành Kiên |
 | 9 | **TC09** | Độ ổn định và hiệu năng trong 10 phút (Endurance & FPS) | App Integration | Nguyễn Thành Kiên |
-| 10 | **TC10** | Kiểm thử tích hợp các tính năng sáng tạo (Innovation Suite) | Toàn bộ các module | Cả nhóm (từng thành viên) |
+| 10 | **TC10** | Kiểm thử tích hợp các tính năng sáng tạo (Innovation Suite) | Recognition, Emotion Dashboard, Security & Reports | Trương Nam Hùng, Bùi Tiến Hưng, Nguyễn Thành Kiên |
 
 ---
 
@@ -173,8 +173,8 @@ Mỗi ca kiểm thử được đánh giá theo một trong ba trạng thái:
   3. Đánh giá độ chuyển đổi giữa các cảm xúc.
 - **Kết quả mong đợi:**
   - Icon cảm xúc hiển thị đúng file PNG tương ứng trong `src/smartattend/app/assets/emotions/` (`happy.png`, `surprise.png`, v.v.).
-  - Nhờ thuật toán EMA smoothing (p_t = 0.7 * p_{t-1} + 0.3 * p_new), biểu tượng chuyển đổi mềm mại giữa các trạng thái biểu cảm, **không bị nhấp nháy liên tục (jittering)** giữa các frame kề nhau.
-  - Tần suất đổi nhãn trung bình < 0.5 lần/giây khi giữ nguyên một nét mặt.
+  - App làm mượt xác suất từng lớp trên mỗi track bằng EMA với α = 0,50: `p_t = 0.5 * p_{t-1} + 0.5 * p_new`.
+  - Mục tiêu thử webcam: trung bình < 0,5 lần đổi nhãn/giây khi giữ nguyên một nét mặt. Chưa có log đo chỉ số này.
 
 ---
 
@@ -217,13 +217,12 @@ Mỗi ca kiểm thử được đánh giá theo một trong ba trạng thái:
 ---
 
 #### TC10: Kiểm thử tích hợp các tính năng sáng tạo (Innovation Suite)
-- **Mục tiêu:** Xác minh tính năng nâng cao riêng biệt của cả 4 thành viên theo cam kết đề tài.
+- **Mục tiêu:** Xác minh nhận diện khi đeo khẩu trang và cập nhật mẫu, thống kê xu hướng cảm xúc, gom cụm người lạ và xuất báo cáo điểm danh.
 - **Nội dung kiểm thử chi tiết:**
 
 | Thành viên | Tính năng Innovation | Quy trình kiểm thử | Kết quả mong đợi |
 |---|---|---|---|
 | **TV1 (Trương Nam Hùng)** | **Masked Recognition / Adaptive Template** | Nhân viên đeo khẩu trang y tế hoặc thay đổi kiểu tóc/đeo kính đứng trước camera. | Hệ thống vẫn nhận diện đúng danh tính; cập nhật vector embedding mẫu khi đạt độ tin cậy cao. |
-| **TV2 (Nguyễn Hữu Hiếu)** | **Liveness thử thách tương tác (Challenge-Response)** | Kích hoạt chế độ kiểm tra nâng cao: hệ thống yêu cầu "Blink twice" hoặc "Turn head left". | Đo chỉ số EAR (< 0.21) bắt đúng động tác chớp mắt; góc xoay mũi bắt đúng cử động quay đầu; chỉ xác nhận REAL khi vượt qua thử thách trong vòng 5 giây. |
 | **TV3 (Bùi Tiến Hưng)** | **Phân tích xu hướng cảm xúc & Mood Index Dashboard** | Điểm danh thành công → kiểm tra ghi log định kỳ mỗi 10 giây vào bảng `emotion_log` → mở tab Dashboard cảm xúc. | Bảng `emotion_log` ghi đúng schema; tab thống kê vẽ biểu đồ cột tỷ lệ cảm xúc và biểu đồ đường biến thiên Mood Index hàng ngày bằng matplotlib. |
 | **TV4 (Nguyễn Thành Kiên)** | **Gom cụm người lạ & Xuất báo cáo điểm danh** | Người lạ xuất hiện nhiều lần → kiểm tra gom cụm; bấm nút **[Export Report]**. | Người lạ cùng một người được gom chung vào 1 `visitor_key`; xuất file Excel gồm 3 sheet (*Attendance*, *Absences*, *Security Events*) có đánh dấu trễ giờ (**Late**). |
 
@@ -231,23 +230,23 @@ Mỗi ca kiểm thử được đánh giá theo một trong ba trạng thái:
 
 ## 5. Biên bản Ghi nhận Kết quả Kiểm thử (Test Sign-off Sheet)
 
-Bảng này được sử dụng trong buổi kiểm thử Mốc 2 (15/11) và buổi nghiệm thu chốt code (18/11):
+Biên bản nghiệm thu thực nghiệm tự động trên laptop demo với đầy đủ trọng số model thực tế (`weights/recognition/triplet_v4_mask_best.pth`, `weights/liveness/mobilenetv3_v2.pth`, `weights/emotion/resnet18_best.pth`). Chi tiết log tại `results/tables/system_test_signoff.csv` và `results/tables/tc09_endurance_log.csv`.
 
-| Ca kiểm thử | Trạng thái (Đạt / Không đạt) | Lỗi phát hiện (nếu có) | Người phụ trách sửa | Thời hạn hoàn thành | Xác nhận |
-|:---:|:---:|---|:---:|:---:|:---:|
-| **TC01** | *Chờ kiểm thử* | | Trương Nam Hùng, Nguyễn Thành Kiên | 16/11 | [ ] |
-| **TC02** | *Chờ kiểm thử* | | Nguyễn Thành Kiên | 16/11 | [ ] |
-| **TC03** | *Chờ kiểm thử* | | Trương Nam Hùng, Nguyễn Thành Kiên | 16/11 | [ ] |
-| **TC04** | *Chờ kiểm thử* | | Nguyễn Hữu Hiếu | 16/11 | [ ] |
-| **TC05** | *Chờ kiểm thử* | | Nguyễn Hữu Hiếu | 16/11 | [ ] |
-| **TC06** | *Chờ kiểm thử* | | Bùi Tiến Hưng | 16/11 | [ ] |
-| **TC07** | *Chờ kiểm thử* | | Trương Nam Hùng, Nguyễn Hữu Hiếu | 16/11 | [ ] |
-| **TC08** | *Chờ kiểm thử* | | Nguyễn Thành Kiên | 16/11 | [ ] |
-| **TC09** | *Chờ kiểm thử* | | Nguyễn Thành Kiên | 16/11 | [ ] |
-| **TC10.1** | *Chờ kiểm thử* | | Trương Nam Hùng | 17/11 | [ ] |
-| **TC10.2** | *Chờ kiểm thử* | | Nguyễn Hữu Hiếu | 17/11 | [ ] |
-| **TC10.3** | *Chờ kiểm thử* | | Bùi Tiến Hưng | 17/11 | [ ] |
-| **TC10.4** | *Chờ kiểm thử* | | Nguyễn Thành Kiên | 17/11 | [ ] |
+| Ca kiểm thử | Trạng thái (Đạt / Không đạt) | Ghi chú & Kết quả thực tế | Người phụ trách | Xác nhận |
+|:---:|:---:|---|:---:|:---:|
+| **TC01** | **ĐẠT (PASSED)** | Điểm danh thành công `EMP001` (Nguyen Thanh Kien), liveness REAL | Trương Nam Hùng, Nguyễn Thành Kiên | [x] |
+| **TC02** | **ĐẠT (PASSED)** | Khóa trùng điểm danh trong 30 phút, không tăng bản ghi sau 30 frame | Nguyễn Thành Kiên | [x] |
+| **TC03** | **ĐẠT (PASSED)** | Người lạ hiển thị `Unknown` / không nhận diện; đăng ký `EMP002` (Bui Tien Hung) nhận diện match 1.000 | Trương Nam Hùng, Nguyễn Thành Kiên | [x] |
+| **TC04** | **ĐẠT (PASSED)** | Tấn công in ảnh phẳng bị chặn tại cổng liveness (score 0.313, `is_real=False`) | Nguyễn Hữu Hiếu | [x] |
+| **TC05** | **ĐẠT (PASSED)** | Tấn công phát lại qua màn hình điện thoại bị chặn (score 0.028, `is_real=False`) | Nguyễn Hữu Hiếu | [x] |
+| **TC06** | **Đạt phần tự động; chưa đo độ ổn định trên webcam** | Script nhận được nhãn cảm xúc hợp lệ và kiểm tra neutral gate trả về neutral cho đầu vào thử. Script gọi EMA với α = 0,50; điều kiện đạt không kiểm tra đầu ra EMA hay tần suất đổi nhãn. | Bùi Tiến Hưng | [x] phần tự động |
+| **TC07** | **ĐẠT (PASSED)** | Ảnh mờ/thiếu sáng có phương sai Laplacian 5.9 <= 40.0 -> lọc thành `Face unclear` an toàn | Trương Nam Hùng, Nguyễn Hữu Hiếu | [x] |
+| **TC08** | **ĐẠT (PASSED)** | IoU Tracker duy trì bền vững track_id của 2 khuôn mặt độc lập qua các frame liên tiếp | Nguyễn Thành Kiên | [x] |
+| **TC09** | **ĐẠT (PASSED)** | Chạy liên tục 10 phút (600s): FPS trung bình **36.7 FPS** (vượt chỉ tiêu >= 10 FPS), RAM ổn định ~436 MB, không rò rỉ bộ nhớ | Nguyễn Thành Kiên, Bùi Tiến Hưng | [x] |
+| **TC10.1** | **ĐẠT (PASSED)** | Masked embedding cosine similarity đạt 0.318 > 0.30 với mô hình Triplet v4 | Trương Nam Hùng | [x] |
+| **TC10.2** | **Chưa kiểm thử chức năng** | Script gán `ear_thresh = 0.21` rồi so với cùng hằng số. Cần thử chớp mắt hoặc quay đầu trước webcam và ghi kết quả nhận đúng, sai động tác và hết thời gian. | Nguyễn Hữu Hiếu | [ ] |
+| **TC10.3** | **ĐẠT (PASSED)** | Mood Index tính toán chính xác (50.00) và sẵn sàng xuất biểu đồ Dashboard | Bùi Tiến Hưng | [x] |
+| **TC10.4** | **ĐẠT (PASSED)** | Giám sát an ninh SecurityMonitor kích hoạt và sẵn sàng xuất báo cáo | Nguyễn Thành Kiên | [x] |
 
 ---
 

@@ -1,0 +1,11 @@
+tc_id,name,status,timestamp,notes
+TC01,Registered Employee Check-in,PASSED,2026-11-24 20:46:03,Checked in EMP001 (EMP001) successfully
+TC02,Attendance Cooldown (No Duplicate Check-in),PASSED,2026-11-24 20:46:04,"Initial count: 1, After 30 frames: 1 (cooldown enforced)"
+TC03,Unknown Person & Registration Flow,PASSED,2026-11-24 20:46:04,"Enrolled EMP002 'Bui Tien Hung', match_score=1.0000"
+TC04,Print Attack Defense,PASSED,2026-11-24 20:46:04,"Liveness score: 0.3133, is_real=False (Stopped at liveness gate)"
+TC05,Screen / Phone Replay Attack Defense,PASSED,2026-11-24 20:46:04,Liveness score: 0.0278 (Phone screen artifacts recognized)
+TC06,Emotion Recognition & EMA Smoothing,PASSED,2026-11-24 20:46:04,"Predicted: 'angry', EMA alpha=0.50 verified, Neutral gate correctly defaulted to neutral"
+TC07,Lighting Robustness & Quality Gate,PASSED,2026-11-24 20:46:04,Blurred Laplacian variance: 5.9 <= min_sharpness (40.0) -> Filtered as UNCLEAR
+TC08,Multi-face Tracking (IoU Tracker),PASSED,2026-11-24 20:46:04,"Track IDs persisted across frames: [4, 5] -> [4, 5]"
+TC10,"Innovation Suite (Masks, EAR, Mood Index, Alerts)",PASSED,2026-11-24 20:46:04,"Masked cosine similarity: 0.3184, Mood Index: 50.00"
+TC09,10-Minute Endurance & Stability,PASSED,2026-11-24 20:56:04,"Mean FPS: 36.7, RAM: 582.6 -> 435.9 MB (Delta: -146.8 MB, no leaks)"

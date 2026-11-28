@@ -13,7 +13,7 @@ from smartattend.app.gallery import InMemoryGallery
 from smartattend.app.pipeline import UNKNOWN, FaceResult, Pipeline
 from smartattend.common.config import load_config
 from smartattend.common.dummy import DummyEmbedder, DummyEmotion, DummyLiveness
-from smartattend.common.interfaces import FACE_SIZE, DetectedFace, LivenessResult
+from smartattend.common.interfaces import EMBEDDING_DIM, FACE_SIZE, DetectedFace, LivenessResult
 
 T0 = datetime(2026, 11, 19, 8, 30, 0)
 FPS = 10
@@ -195,11 +195,12 @@ def test_snapshot_crop_adds_context_and_clips_to_the_frame():
     assert snapshot_crop(None, (0, 0, 10, 10)) is None
 
 
-def test_settings_from_config_use_the_recognition_threshold():
+def test_settings_from_config_use_the_visitor_threshold():
     cfg = load_config()
     settings = SecuritySettings.from_config(cfg)
     assert settings.metric == cfg["recognition"]["metric"]
-    assert settings.threshold == cfg["recognition"]["threshold"]
+    assert settings.threshold == cfg["app"]["visitor_threshold"]
+    assert settings.threshold > cfg["recognition"]["threshold"]  # averaged embeddings need a stricter cut
     assert settings.unknown_alert_seconds == cfg["app"]["unknown_alert_seconds"]
     assert settings.snapshot_dir is not None and settings.snapshot_dir.name == "unknown"
 
@@ -252,3 +253,25 @@ def test_pipeline_without_security_monitor_never_alerts():
     pipeline = Pipeline(StillDetector(crop), DummyLiveness(), DummyEmbedder(), DummyEmotion(),
                         InMemoryGallery("cosine", 0.45), clock=lambda: next(clock))
     assert all(pipeline(i, FRAME)[0].alert is None for i in range(40))
+
+
+def test_visitor_threshold_falls_back_to_the_recognition_threshold():
+    cfg = load_config()
+    del cfg["app"]["visitor_threshold"]
+    assert SecuritySettings.from_config(cfg).threshold == cfg["recognition"]["threshold"]
+
+
+def test_similar_but_different_visitors_stay_apart_at_the_visitor_threshold():
+    """Two strangers whose mean embeddings have cosine 0.6 (like two team members on one webcam)."""
+    a = np.zeros(EMBEDDING_DIM, dtype=np.float32); a[0] = 1.0
+    b = np.zeros(EMBEDDING_DIM, dtype=np.float32); b[0], b[1] = 0.6, 0.8
+    assert abs(float(a @ b) - 0.6) < 1e-6
+
+    def same_visitor(threshold):
+        mon = SecurityMonitor(SecuritySettings(threshold=threshold))
+        first, _ = mon._match_or_add(a, 10)
+        second, _ = mon._match_or_add(b, 10)
+        return first.key == second.key
+
+    assert same_visitor(0.335)       # recognition threshold: merged into one visitor
+    assert not same_visitor(0.70)    # visitor threshold: two visitors

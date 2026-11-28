@@ -3,10 +3,12 @@
 Usage (repo root):
     python -m smartattend.recognition.evaluate --weights weights/recognition/softmax_best.pth
     python -m smartattend.recognition.evaluate --weights ... --log-experiment   # also add an AUC row
+    python -m smartattend.recognition.evaluate --weights ... --at-threshold 0.335 0.50
 
 Steps: embed every unique image in the pair file once -> score each pair with the
 shared similarity_score() -> ROC / AUC / EER / TPR at FPR=1% -> append rows to
-results/tables/recognition_auc.csv and save results/figures/roc_<name>.png.
+results/tables/recognition_auc.csv and save results/figures/roc_<name>.png. Optional
+cosine operating points are written to results/tables/recognition_operating_points.csv.
 
 The weights file is a plain embedder state_dict. The settings needed to rebuild the
 model are read from the .json next to it (written by train.py); without it, the
@@ -58,6 +60,7 @@ CSV_FIELDS = [
     "model", "pairs_file", "n_pairs", "metric", "auc", "eer", "tpr_at_fpr1",
     "thr_eer", "thr_fpr1", "input_size", "weights",
 ]
+OPERATING_POINT_FIELDS = ["model", "pairs_file", "n_pairs", "metric", "threshold", "tpr", "fpr"]
 
 
 def load_embedder(weights: Path, device: torch.device, cfg_rec: dict, remove_maxpool: bool):
@@ -140,6 +143,38 @@ def verification_metrics(labels: np.ndarray, scores: np.ndarray):
     return stats, (fpr, tpr)
 
 
+def make_operating_point_rows(
+    model: str,
+    pairs_file: str,
+    labels: np.ndarray,
+    scores: np.ndarray,
+    thresholds: list[float],
+) -> list[dict[str, str | int | float]]:
+    """Return cosine TPR/FPR rows, accepting pairs whose score equals threshold."""
+    genuine = labels == 1
+    impostor = labels == 0
+    return [
+        {
+            "model": model,
+            "pairs_file": pairs_file,
+            "n_pairs": len(labels),
+            "metric": "cosine",
+            "threshold": threshold,
+            "tpr": float(np.mean(scores[genuine] >= threshold)),
+            "fpr": float(np.mean(scores[impostor] >= threshold)),
+        }
+        for threshold in thresholds
+    ]
+
+
+def save_operating_points(path: Path, rows: list[dict[str, str | int | float]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=OPERATING_POINT_FIELDS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     cfg = load_config()
@@ -158,6 +193,14 @@ def main() -> None:
     ap.add_argument("--log-experiment", action="store_true", help="also append an auc_cosine row to experiments.csv")
     ap.add_argument("--max-pairs", type=int, default=0, help="smoke test: random subset of N pairs (never logged)")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument(
+        "--at-threshold",
+        nargs="+",
+        type=float,
+        default=None,
+        metavar="COSINE_THRESHOLD",
+        help="write cosine TPR/FPR at these thresholds to recognition_operating_points.csv",
+    )
     args = ap.parse_args()
 
     weights = Path(args.weights)
@@ -203,6 +246,14 @@ def main() -> None:
             "  %-14s AUC %.4f  EER %.4f  TPR@FPR1%% %.4f  thr@EER %s  thr@FPR1%% %s",
             metric, stats["auc"], stats["eer"], stats["tpr_at_fpr1"], row["thr_eer"], row["thr_fpr1"],
         )
+
+    if args.at_threshold:
+        operating_points_path = results_dir / "tables" / "recognition_operating_points.csv"
+        operating_point_rows = make_operating_point_rows(
+            name, Path(args.pairs).name, labels, views["cosine"], args.at_threshold
+        )
+        save_operating_points(operating_points_path, operating_point_rows)
+        log.info("Saved %d operating points to %s", len(operating_point_rows), operating_points_path)
 
     apply_style()
     fig, _ = plot_roc(curves, title=f"ROC - {name}")

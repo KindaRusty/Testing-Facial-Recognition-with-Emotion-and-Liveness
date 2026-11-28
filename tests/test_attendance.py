@@ -337,6 +337,26 @@ def test_stranger_who_inherits_the_track_is_unknown_and_never_checked_in():
     assert results[-1].closest == ("Alice", pytest.approx(0.0, abs=1e-5))
 
 
+def test_registered_lookalike_who_inherits_the_track_switches_name_quickly():
+    # Bob scores above the threshold against Alice too (0.6 >= 0.5), as two people do on the webcam,
+    # but he is clearly closer to his own template: the track must not keep Alice's name
+    a, b = np.eye(4, dtype=np.float32)[0], np.eye(4, dtype=np.float32)[1]
+    bob_face = 0.6 * a + 0.8 * b
+    gallery = InMemoryGallery("cosine", 0.5, min_margin=0.05)
+    gallery.enroll("EMP001", "Alice", [a])
+    gallery.enroll("EMP002", "Bob", [b])
+    db = AttendanceDB()
+    script = [a] * 6 + [bob_face] * 12
+    pipeline = _pipeline_with_script(script, gallery, db)
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    results = [pipeline(i, frame)[0] for i in range(len(script))]
+    assert len({r.track_id for r in results}) == 1  # the IoU tracker kept the same track
+    assert results[5].name == "Alice"
+    assert all(r.name != "Alice" for r in results[7:])  # at most 1 frame of the old name
+    assert results[-1].name == "Bob"
+    assert [e for _, e in db.today_list(T0.date())] == ["EMP002"]  # Alice was never checked in
+
+
 def test_one_bad_frame_keeps_the_name_and_the_checkin():
     a, other = np.eye(4, dtype=np.float32)[0], np.eye(4, dtype=np.float32)[2]
     gallery = InMemoryGallery("cosine", 0.5)
@@ -348,3 +368,47 @@ def test_one_bad_frame_keeps_the_name_and_the_checkin():
     results = [pipeline(i, frame)[0] for i in range(len(script))]
     assert results[5].name == "Alice"  # tolerated, label does not drop
     assert [(e) for _, e in db.today_list(T0.date())] == ["EMP001"]
+
+
+def test_database_file_uses_wal_so_writes_do_not_stall_the_video_thread(tmp_path):
+    db = AttendanceDB(tmp_path / "smartattend.db")
+    db.log_attendance("EMP001", timestamp=T0)
+    assert db._query("PRAGMA journal_mode") == [("wal",)]
+    assert db._query("PRAGMA synchronous") == [(1,)]  # NORMAL
+    reader = sqlite3.connect(tmp_path / "smartattend.db")  # e.g. the History window, while the pipeline writes
+    assert reader.execute("SELECT employee_id FROM attendance").fetchall() == [("EMP001",)]
+    reader.close()
+    db.close()
+
+
+class ScoreScriptLiveness:
+    """P(real) per frame from a list (the pipeline smooths it per track)."""
+
+    threshold = 0.5
+
+    def __init__(self, scores):
+        self.scores = iter(scores)
+
+    def check(self, face):
+        score = next(self.scores)
+        return LivenessResult(is_real=score >= self.threshold, score=score)
+
+
+def test_newcomer_on_the_track_does_not_inherit_the_smoothed_liveness():
+    # Alice is REAL for 8 frames, then a phone with a stranger's photo takes over her track. Her high
+    # P(real) used to stay in the 10-frame average, so the phone looked REAL until frame 12.
+    alice, stranger = np.eye(4, dtype=np.float32)[0], np.eye(4, dtype=np.float32)[2]
+    gallery = InMemoryGallery("cosine", 0.5)
+    gallery.enroll("EMP001", "Alice", [alice])
+    script = [alice] * 8 + [stranger] * 6
+    clock = iter(frames(len(script) + 5))
+    crop = np.zeros((FACE_SIZE, FACE_SIZE, 3), dtype=np.uint8)
+    pipeline = Pipeline(
+        MovingDetector(crop), ScoreScriptLiveness([0.95] * 8 + [0.05] * 6), SwitchingEmbedder(script),
+        DummyEmotion(), gallery, attendance=decider(), clock=lambda: next(clock), liveness_smooth_window=10,
+    )
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    results = [pipeline(i, frame)[0] for i in range(len(script))]
+    assert len({r.track_id for r in results}) == 1  # the IoU tracker kept the same track
+    assert all(r.status != "spoof" for r in results[8:10])  # still averaged with Alice: 2 frames
+    assert all(r.status == "spoof" for r in results[10:])  # track reset after switch_frames: raw score again

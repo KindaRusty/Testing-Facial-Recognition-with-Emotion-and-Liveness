@@ -6,7 +6,9 @@ Layout: docs/members/TV4_LEADER_INTEGRATION.md section 4.3.
 
 from __future__ import annotations
 
+import logging
 import time
+from pathlib import Path
 from typing import Any, Callable
 
 import numpy as np
@@ -26,11 +28,15 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .dialogs import RegisterDialog
-from .overlay import BADGE_STYLES, EMOTION_ICON_SIZE, draw_faces, load_emotion_icons, separator
+from smartattend.common.config import DEFAULT_CONFIG
+
+from .dialogs import RegisterDialog, SettingsDialog
+from .overlay import BADGE_STYLES, EMOTION_ICON_SIZE, draw_faces, load_emotion_icons, match_text, separator
 from .pipeline import FaceResult
-from .registration import DwellTimer, RegistrationSettings
+from .registration import DwellTimer, RegistrationCapture, RegistrationSettings
 from .video_thread import ProcessFn, VideoThread
+
+logger = logging.getLogger(__name__)
 
 BUTTON_NAMES = ("Register", "History", "Dashboard", "Export report", "Settings")
 PANEL_WIDTH = 280
@@ -39,15 +45,19 @@ ALERT_STYLE = "background-color: #c62828; color: white;"
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, cfg: dict[str, Any], process_frame: ProcessFn | None = None):
+    def __init__(self, cfg: dict[str, Any], process_frame: ProcessFn | None = None,
+                 config_path: str | Path = DEFAULT_CONFIG):
         super().__init__()
+        self.config_path = Path(config_path)  # Settings > Save writes recognition.threshold here
         # The gallery and database come with the Pipeline; a bare process function (tests) has none
         self.gallery = getattr(process_frame, "gallery", None)
         self.attendance_db = getattr(process_frame, "attendance_db", None)
+        self.gallery_store = getattr(process_frame, "gallery_store", None)  # saves registrations (may be None)
         self.registration = RegistrationSettings.from_config(cfg)
         self.clock: Callable[[], float] = time.monotonic  # replaced in tests
         self._unknown_timer = DwellTimer(float(cfg["app"]["unknown_banner_seconds"]))
         self.register_dialog: RegisterDialog | None = None
+        self._registration_capture: RegistrationCapture | None = None
         self.emotion_icons = load_emotion_icons()
         app_cfg = cfg["app"]
         self.alert_display_ms = int(float(app_cfg.get("alert_display_seconds", 8)) * 1000)
@@ -97,6 +107,7 @@ class MainWindow(QMainWindow):
             "History": self.open_history_dialog,
             "Dashboard": self.open_dashboard_dialog,
             "Export report": self.open_export_dialog,
+            "Settings": self.open_settings_dialog,
         }
         for name in BUTTON_NAMES:
             button = self.buttons[name] = QPushButton(name)
@@ -238,12 +249,13 @@ class MainWindow(QMainWindow):
                 name = "SPOOF - not recognised"
             else:
                 name = face.name
+                score = match_text(face)  # "0.63 ≥ 0.60" once the pipeline sets the threshold
                 if face.status == "known":
-                    id_text = f"ID: {face.employee_id}  ({face.match_score:.2f})"
+                    id_text = f"ID: {face.employee_id}  ({score or f'{face.match_score:.2f}'})"
                 elif face.visitor_key is not None:  # clustered stranger (#53)
                     name = f"{face.name} - visitor #{face.visitor_key}"
                 if face.status == "unknown" and face.closest is not None:  # webcam test reads this score (#22)
-                    id_text = f"Closest: {face.closest[0]} ({face.closest[1]:.2f})"
+                    id_text = f"Closest: {score or f'{face.closest[0]} ({face.closest[1]:.2f})'}"
                 if face.emotion is not None:
                     icon_label = face.emotion.label
                     emotion = f"{icon_label.capitalize()} ({float(face.emotion.probs.max()):.2f})"
@@ -283,45 +295,64 @@ class MainWindow(QMainWindow):
             self.register_dialog.raise_()
             return
         dialog = RegisterDialog(self.registration.samples, lambda code: code in self.gallery, parent=self)
-        dialog.capture_requested.connect(lambda _code, _name: self.video_thread.start_registration(self.registration))
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.capture_requested.connect(self._start_registration)
         dialog.capture_cancelled.connect(self.video_thread.cancel_registration)
         dialog.finished.connect(self._on_register_dialog_closed)
         self.register_dialog = dialog
         self.banner.hide()
         dialog.open()  # window-modal but non-blocking: the video keeps running behind it
 
+    def _start_registration(self, _code: str, _name: str) -> None:
+        self._registration_capture = self.video_thread.start_registration(self.registration)
+
     def _on_register_dialog_closed(self, _result: int) -> None:
         self.video_thread.cancel_registration()
+        self._registration_capture = None
         self.register_dialog = None
         self._unknown_timer.reset()
 
-    def _on_registration_progress(self, accepted: int, needed: int, hint: str) -> None:
-        if self.register_dialog is not None:
+    def _on_registration_progress(self, capture: RegistrationCapture, accepted: int, needed: int, hint: str) -> None:
+        if capture is self._registration_capture and self.register_dialog is not None:
             self.register_dialog.set_progress(accepted, needed, hint)
 
-    def _on_registration_failed(self, message: str) -> None:
-        if self.register_dialog is not None:
+    def _on_registration_failed(self, capture: RegistrationCapture, message: str) -> None:
+        if capture is self._registration_capture and self.register_dialog is not None:
+            self._registration_capture = None
             self.register_dialog.capture_failed(message)
 
-    def _on_registration_done(self, embeddings: list) -> None:
+    def _on_registration_done(self, capture: RegistrationCapture) -> None:
         dialog = self.register_dialog
-        if dialog is None:  # dialog closed while the last sample was in flight
+        if dialog is None or capture is not self._registration_capture:
             return
+        self._registration_capture = None
+        embeddings = [sample.embedding for sample in capture.samples]
+        dialog.show_photos([sample.photo_rgb for sample in capture.samples])
         dialog.set_progress(len(embeddings), self.registration.samples, "Checking for duplicates...")
         duplicate = self.gallery.find_duplicate(embeddings)
         if duplicate is not None:
             label = f"{self.gallery.name_of(duplicate)} ({duplicate})"
-            if not self.confirm_duplicate(label):
+            confirmed = self.confirm_duplicate(label)
+            if self.register_dialog is not dialog:
+                return
+            if not confirmed:
                 dialog.capture_failed(f"Not registered: possibly already registered as {label}.")
                 return
         # The ID cannot be taken here: the dialog checked it and locks the form while capturing
         self.gallery.enroll(dialog.employee_id, dialog.full_name, embeddings)
-        self.statusBar().showMessage(f"Registered {dialog.full_name} ({dialog.employee_id})", 5000)
-        dialog.accept()
+        message = f"Registered {dialog.full_name} ({dialog.employee_id})"
+        if self.gallery_store is not None:
+            try:
+                self.gallery_store.save(dialog.employee_id, dialog.full_name, embeddings)
+            except Exception as exc:  # noqa: BLE001 - recognised for this session even if saving fails
+                logger.exception("Could not save the registration of %s", dialog.employee_id)
+                message += f" - NOT saved for next time ({type(exc).__name__}: {exc})"
+        self.statusBar().showMessage(message, 8000)
+        dialog.registration_saved(message)
 
     def confirm_duplicate(self, label: str) -> bool:
         """Ask whether to register anyway when the face already matches someone (patched in tests)."""
-        answer = QMessageBox.question(self, "Possible duplicate",
+        answer = QMessageBox.question(self.register_dialog or self, "Possible duplicate",
                                       f"This face is possibly already registered as {label}.\nRegister anyway?",
                                       QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         return answer == QMessageBox.Yes
@@ -330,6 +361,12 @@ class MainWindow(QMainWindow):
 
     def _name_of(self, employee_id: str) -> str | None:
         return self.gallery.name_of(employee_id) if self.gallery is not None else None
+
+    def open_settings_dialog(self) -> None:
+        if self.gallery is None:
+            self.statusBar().showMessage("Settings: no face gallery attached to the pipeline", 3000)
+            return
+        SettingsDialog(self.gallery, self.config_path, parent=self).exec_()
 
     def open_history_dialog(self) -> None:
         from .history import HistoryDialog
@@ -355,5 +392,7 @@ class MainWindow(QMainWindow):
         dialog.exec_()
 
     def closeEvent(self, event) -> None:
+        if self.register_dialog is not None:
+            self.register_dialog.reject()
         self.video_thread.stop()
         super().closeEvent(event)

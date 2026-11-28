@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
+from threading import Lock
 from typing import Callable
 
 import cv2
@@ -25,6 +26,13 @@ ProcessFn = Callable[[int, np.ndarray], list]
 
 FRAME_WIDTH = 640  # 640x480 keeps detection fast (docs/members/TV4_LEADER_INTEGRATION.md 4.7)
 FRAME_HEIGHT = 480
+# A webcam can drop a frame now and then: retry this many reads (~30 ms apart) before reopening the
+# camera once, and give up only after the same number of failures again.
+MAX_READ_FAILURES = 30
+# One failed frame (a model or database error) must not stop the video: skip that frame's results
+# and stop only when this many frames in a row fail.
+MAX_PROCESS_ERRORS = 30
+READ_RETRY_MS = 30
 
 
 def bgr_to_qimage(frame_bgr: np.ndarray) -> QImage:
@@ -43,24 +51,28 @@ class VideoThread(QThread):
 
     frame_ready = pyqtSignal(QImage, list, float)  # frame, results, fps
     error = pyqtSignal(str)
-    registration_progress = pyqtSignal(int, int, str)  # accepted, needed, hint
-    registration_done = pyqtSignal(list)  # list of embeddings, one per accepted sample
-    registration_failed = pyqtSignal(str)
+    registration_progress = pyqtSignal(object, int, int, str)  # capture, accepted, needed, hint
+    registration_done = pyqtSignal(object)  # completed RegistrationCapture
+    registration_failed = pyqtSignal(object, str)  # capture, message
 
     def __init__(self, camera_index: int = 0, process_frame: ProcessFn | None = None, parent=None):
         super().__init__(parent)
         self.camera_index = camera_index
         self.process_frame = process_frame
         self._running = False
-        # Set from the GUI thread, read once per frame in run(); a plain attribute swap is atomic
+        self._capture_lock = Lock()
         self._capture: RegistrationCapture | None = None
 
-    def start_registration(self, settings: RegistrationSettings) -> None:
+    def start_registration(self, settings: RegistrationSettings) -> RegistrationCapture:
         """Begin collecting registration samples from the next frames (called from the GUI thread)."""
-        self._capture = RegistrationCapture(settings)
+        capture = RegistrationCapture(settings)
+        with self._capture_lock:
+            self._capture = capture
+        return capture
 
     def cancel_registration(self) -> None:
-        self._capture = None
+        with self._capture_lock:
+            self._capture = None
 
     def _feed_registration(self, results: list) -> None:
         capture = self._capture
@@ -68,49 +80,92 @@ class VideoThread(QThread):
             return
         hint = capture.offer(results)
         needed = capture.settings.samples
-        if capture.done:
-            self._capture = None
-            self.registration_done.emit(list(capture.embeddings))
-        elif capture.timed_out:
-            self._capture = None
+        done, timed_out = capture.done, capture.timed_out
+        with self._capture_lock:
+            if self._capture is not capture:
+                return
+            if done or timed_out:
+                self._capture = None
+        if done:
+            self.registration_done.emit(capture)
+        elif timed_out:
             self.registration_failed.emit(
-                f"Only {len(capture.embeddings)}/{needed} good photos in {capture.settings.timeout_seconds:.0f} s. "
+                capture,
+                f"Only {len(capture.samples)}/{needed} good photos in {capture.settings.timeout_seconds:.0f} s. "
                 "Improve the lighting, hold still and try again."
             )
         else:
-            self.registration_progress.emit(len(capture.embeddings), needed, hint)
+            self.registration_progress.emit(capture, len(capture.samples), needed, hint)
 
-    def run(self) -> None:
+    def _open_camera(self):
         cap = cv2.VideoCapture(self.camera_index)
         if not cap.isOpened():
+            cap.release()
+            return None
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, FRAME_WIDTH)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, FRAME_HEIGHT)
+        return cap
+
+    def _process(self, frame_idx: int, frame: np.ndarray) -> list:
+        results = self.process_frame(frame_idx, frame) if self.process_frame else []
+        self._feed_registration(results)
+        return results
+
+    def run(self) -> None:
+        cap = self._open_camera()
+        if cap is None:
             self.error.emit(f"Cannot open camera {self.camera_index}. Close other apps using the camera "
                             "or start with --camera 1.")
             return
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, FRAME_WIDTH)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, FRAME_HEIGHT)
 
         self._running = True
         frame_idx, fps, prev = 0, 0.0, time.perf_counter()
+        read_failures = process_errors = 0
+        reopened = False
         try:
             while self._running:
                 ok, frame = cap.read()
-                if not ok:
-                    self.error.emit("Camera stopped sending frames.")
-                    break
+                if not ok or frame is None or frame.size == 0:
+                    read_failures += 1
+                    if read_failures < MAX_READ_FAILURES:
+                        self.msleep(READ_RETRY_MS)
+                        continue
+                    if reopened:
+                        self.error.emit("Camera stopped sending frames.")
+                        break
+                    logger.warning("No frame from camera %s for %d reads: reopening it", self.camera_index,
+                                   read_failures)
+                    cap.release()
+                    cap = self._open_camera()
+                    reopened, read_failures = True, 0
+                    if cap is None:
+                        self.error.emit("Camera stopped sending frames.")
+                        return
+                    continue
+                read_failures, reopened = 0, False
                 frame = cv2.flip(frame, 1)  # mirror view feels natural to the person in front of the camera
-                results = self.process_frame(frame_idx, frame) if self.process_frame else []
-                self._feed_registration(results)
+                try:
+                    results = self._process(frame_idx, frame)
+                    process_errors = 0
+                except Exception:  # noqa: BLE001 - one bad frame must not stop the video
+                    process_errors += 1
+                    logger.exception("Processing failed on frame %d (%d in a row)", frame_idx, process_errors)
+                    if process_errors >= MAX_PROCESS_ERRORS:
+                        self.error.emit("Processing error on every frame, see the terminal log for details.")
+                        break
+                    results = []  # show the plain frame and carry on
 
                 now = time.perf_counter()
                 fps = 0.9 * fps + 0.1 / max(now - prev, 1e-6)  # moving average so the counter does not flicker
                 prev = now
                 self.frame_ready.emit(bgr_to_qimage(frame), results, fps)
                 frame_idx += 1
-        except Exception:  # a model error must not kill the thread silently
+        except Exception:  # anything outside the per-frame guard (e.g. drawing the QImage)
             logger.exception("Video thread crashed")
             self.error.emit("Processing error, see the terminal log for details.")
         finally:
-            cap.release()
+            if cap is not None:
+                cap.release()
 
     def stop(self) -> None:
         """Ask the loop to finish and block until the camera is released."""

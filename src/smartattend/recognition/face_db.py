@@ -206,6 +206,21 @@ class FaceDatabase:
             self._reload()
             return cur.rowcount > 0
 
+    def samples(self) -> list[tuple[str, str, np.ndarray]]:
+        """(employee_code, name, (n_samples, EMBEDDING_DIM) registration samples) of everyone enrolled.
+
+        The app reloads these into its gallery at start-up, so registrations survive a restart.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT e.employee_code, e.name, m.vector FROM embeddings m "
+                "JOIN employees e ON e.id = m.employee_id WHERE m.is_template = 0 ORDER BY e.id, m.id"
+            ).fetchall()
+        people: dict[str, tuple[str, list[np.ndarray]]] = {}
+        for code, name, blob in rows:
+            people.setdefault(code, (name, []))[1].append(np.frombuffer(blob, dtype=np.float32))
+        return [(code, name, np.stack(vectors)) for code, (name, vectors) in people.items()]
+
     def list_employees(self) -> list[tuple[str, str]]:
         """(employee_code, name) of everyone enrolled."""
         with self._lock:

@@ -30,8 +30,8 @@ from smartattend.common.config import load_config  # noqa: E402
 from smartattend.common.dummy import DummyEmbedder  # noqa: E402
 from smartattend.common.interfaces import FACE_SIZE, LivenessResult  # noqa: E402
 
-SETTINGS = RegistrationSettings(samples=8, min_det_score=0.8, min_sharpness=80.0, capture_seconds=3.0,
-                                timeout_seconds=20.0)
+SETTINGS = RegistrationSettings(samples=8, min_det_score=0.8, min_sharpness=80.0, interval_seconds=2.0,
+                                timeout_seconds=20.0, countdown_seconds=0.0)
 
 
 class FakeCapture:
@@ -118,15 +118,22 @@ def test_low_detector_score_is_rejected():
 
 def test_capture_spreads_samples_over_the_capture_window():
     clock = FakeClock()
-    capture = RegistrationCapture(SETTINGS, clock)
-    gap = SETTINGS.capture_seconds / SETTINGS.samples
+    settings = RegistrationSettings.from_config(load_config())
+    capture = RegistrationCapture(settings, clock)
+    assert "2 s" in capture.offer([face_result()])
+    clock.t = 1.5
+    assert "1 s" in capture.offer([face_result()])
+    assert capture.samples == []
+
+    clock.t = 2.0
     capture.offer([face_result()])
-    capture.offer([face_result()])  # same instant: too soon after the first sample
-    assert len(capture.embeddings) == 1
-    for _ in range(SETTINGS.samples - 1):
-        clock.t += gap
+    clock.t = 3.99
+    capture.offer([face_result()])  # too soon after the first sample
+    assert len(capture.samples) == 1
+    for second in range(4, 17, 2):
+        clock.t = second
         capture.offer([face_result()])
-    assert capture.done and len(capture.embeddings) == SETTINGS.samples
+    assert capture.done and len(capture.samples) == settings.samples
 
 
 def test_capture_skips_bad_frames_and_uses_the_largest_face():
@@ -135,19 +142,21 @@ def test_capture_skips_bad_frames_and_uses_the_largest_face():
     assert capture.offer([]) == "No face - look at the camera"
     assert capture.offer([face_result(blurry_crop())]) == "Too blurry - hold still"
     assert capture.offer([face_result(is_real=False)]).startswith("Liveness")
-    assert capture.embeddings == []
+    assert capture.samples == []
     # A small sharp face in the background must not be used when the big face is blurry
     small = face_result(box=(0, 0, 40, 40))
     big = face_result(blurry_crop(), box=(100, 80, 200, 200))
     assert capture.offer([small, big]) == "Too blurry - hold still"
-    assert capture.embeddings == []
+    assert capture.samples == []
 
 
 def test_capture_times_out_without_enough_good_samples():
     clock = FakeClock()
     capture = RegistrationCapture(SETTINGS, clock)
     capture.offer([face_result()])
-    clock.t = SETTINGS.timeout_seconds + 1
+    clock.t = SETTINGS.timeout_seconds
+    capture.offer([face_result()])
+    assert len(capture.samples) == 1
     assert capture.timed_out and not capture.done
 
 
@@ -156,6 +165,7 @@ def test_settings_come_from_config():
     assert settings.samples == 8
     assert settings.min_det_score == pytest.approx(0.8)
     assert settings.min_sharpness == pytest.approx(80)
+    assert settings.interval_seconds == pytest.approx(2.0)
 
 
 # ---- Gallery duplicate check ---------------------------------------------------------------
@@ -283,15 +293,32 @@ def _start_registration(window, code="EMP002", name="Jane Doe"):
     return dialog
 
 
-def test_register_flow_enrolls_the_new_person(app):
+def registration_window(gallery):
+    cfg = load_config()
+    cfg["app"].update(registration_countdown_seconds=0, registration_interval_seconds=0)
+    return MainWindow(cfg, FakePipeline(gallery))
+
+
+def test_register_flow_enrolls_the_new_person_and_shows_the_photos(app):
     gallery = InMemoryGallery()
-    window = MainWindow(load_config(), FakePipeline(gallery))
-    _start_registration(window)
-    embeddings = [DummyEmbedder().embed(sharp_crop(5)) for _ in range(8)]
-    window.video_thread.registration_done.emit(embeddings)
+    window = registration_window(gallery)
+    dialog = _start_registration(window)
+    photos = [sharp_crop(i) for i in range(8)]
+    for photo in photos:
+        window.video_thread._feed_registration([face_result(photo)])
     assert "EMP002" in gallery and gallery.name_of("EMP002") == "Jane Doe"
-    assert window.register_dialog is None  # dialog accepted and closed
     assert window.video_thread._capture is None
+    assert window.register_dialog is dialog and dialog.progress.value() == 8
+    assert dialog.photo_preview.isVisible()
+    app.processEvents()
+    assert dialog.photo_preview.verticalScrollBar().maximum() == 0
+    grid = dialog.photo_preview.widget().layout()
+    assert grid.count() == 8
+    for index, photo in enumerate(photos):
+        thumbnail = grid.itemAtPosition(*divmod(index, 4)).widget()
+        assert thumbnail.pixmap().toImage().pixelColor(0, 0).getRgb()[:3] == tuple(photo[0, 0])
+    dialog.done_button.click()
+    assert window.register_dialog is None
     window.close()
 
 
@@ -299,32 +326,62 @@ def test_duplicate_face_is_not_enrolled_unless_confirmed(app):
     embedder = DummyEmbedder()
     gallery = InMemoryGallery()
     gallery.enroll("EMP001", "John Smith", [embedder.embed(sharp_crop(1))])
-    window = MainWindow(load_config(), FakePipeline(gallery))
+    window = registration_window(gallery)
     asked = []
     window.confirm_duplicate = lambda label: asked.append(label) or False
 
     dialog = _start_registration(window)
-    window.video_thread.registration_done.emit([embedder.embed(sharp_crop(1))] * 8)
+    for _ in range(8):
+        window.video_thread._feed_registration([face_result(sharp_crop(1))])
     assert asked == ["John Smith (EMP001)"]
     assert "EMP002" not in gallery
     assert "already registered as John Smith" in dialog.error_label.text()
+    assert dialog.photo_preview.isVisible()
 
     window.confirm_duplicate = lambda label: True  # user chooses "Register anyway"
     dialog.start_button.click()
-    window.video_thread.registration_done.emit([embedder.embed(sharp_crop(1))] * 8)
+    assert dialog.photo_preview.isHidden()
+    for _ in range(8):
+        window.video_thread._feed_registration([face_result(sharp_crop(1))])
     assert "EMP002" in gallery
     window.close()
 
 
+def test_late_capture_signal_is_ignored_after_starting_another_registration(app):
+    window = registration_window(InMemoryGallery())
+    first_dialog = _start_registration(window)
+    cancelled_capture = window.video_thread._capture
+    first_dialog.reject()
+    dialog = _start_registration(window, code="EMP003")
+
+    window.video_thread.registration_done.emit(cancelled_capture)
+    assert window.register_dialog is dialog and dialog.capturing
+    assert dialog.photo_preview.isHidden()
+    assert "EMP003" not in window.gallery
+    window.close()
+
+
 def test_video_thread_collects_registration_samples(app, monkeypatch):
-    """End to end through VideoThread.run() with a fake camera returning good faces."""
-    monkeypatch.setattr(video_thread.cv2, "VideoCapture", lambda i: FakeCapture(n_frames=12))
-    thread = video_thread.VideoThread(0, lambda idx, frame: [face_result(sharp_crop(idx))])
+    """Run the default countdown and cadence through VideoThread with a fake clock and camera."""
+    # When the first camera runs dry, the thread reopens it once and gets an empty one.
+    cams = [FakeCapture(n_frames=20)]
+    monkeypatch.setattr(video_thread.cv2, "VideoCapture", lambda i: cams.pop(0) if cams else FakeCapture(n_frames=0))
+    monkeypatch.setattr(video_thread, "READ_RETRY_MS", 0)  # no waiting between the retries at the end
+    clock = FakeClock()
+    monkeypatch.setattr(video_thread, "RegistrationCapture", lambda settings: RegistrationCapture(settings, clock))
+
+    def process_frame(idx, frame):
+        clock.t = idx
+        return [face_result(sharp_crop(idx))]
+
+    thread = video_thread.VideoThread(0, process_frame)
     done, progress = [], []
     thread.registration_done.connect(done.append)
-    thread.registration_progress.connect(lambda a, n, hint: progress.append(a))
-    thread.start_registration(RegistrationSettings(samples=8, capture_seconds=0.0))
+    thread.registration_progress.connect(lambda capture, a, n, hint: progress.append(a))
+    thread.start_registration(RegistrationSettings.from_config(load_config()))
     thread.run()
-    assert len(done) == 1 and len(done[0]) == 8
-    assert progress == list(range(1, 8))  # 1/8 ... 7/8, then done
+    assert len(done) == 1 and len(done[0].samples) == 8
+    assert progress == [count for count in range(8) for _ in range(2)]
+    for sample, second in zip(done[0].samples, range(2, 17, 2)):
+        assert np.array_equal(sample.photo_rgb, sharp_crop(second))
     assert thread._capture is None
