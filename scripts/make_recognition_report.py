@@ -22,6 +22,7 @@ Classification accuracy exists only for Softmax; Triplet and ArcFace are verific
 
 Examples (repo root):
     python scripts/make_recognition_report.py table
+    python scripts/make_recognition_report.py table --triplet-run triplet_v4_mask
     python scripts/make_recognition_report.py roc --weights-dir weights/recognition \\
         --data-root data/raw/face_kaggle --pairs data/raw/face_kaggle/verification_pairs_val.txt
 """
@@ -72,7 +73,27 @@ def _load_all_runs(tables: Path) -> list[dict]:
             raise SystemExit(f"{src} not found. Run from the repo root or pass --results-dir.")
         shutil.copy2(src, all_runs)  # keep the full append-only log before the file is replaced
         print(f"Saved the full log as {all_runs}")
-    return _read(all_runs)
+    saved = _read(all_runs)
+    if src.exists():
+        # Evaluations append new runs to recognition_auc.csv. Merge those rows into
+        # the append-only log without duplicating rows already saved there.
+        key_fields = ("model", "pairs_file", "n_pairs", "metric", "auc", "eer",
+                      "tpr_at_fpr1", "thr_eer", "thr_fpr1", "input_size", "weights")
+        saved_keys = {tuple(r.get(k, "") for k in key_fields) for r in saved}
+        added = []
+        for r in _read(src):
+            key = tuple(r.get(k, "") for k in key_fields)
+            if key not in saved_keys:
+                saved.append(r)
+                saved_keys.add(key)
+                added.append(r)
+        if added:
+            with open(all_runs, "w", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, fieldnames=list(saved[0].keys()))
+                w.writeheader()
+                w.writerows(saved)
+            print(f"Added {len(added)} newly evaluated row(s) to {all_runs}")
+    return saved
 
 
 def cmd_table(args) -> None:
