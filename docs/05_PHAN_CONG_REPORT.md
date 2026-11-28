@@ -26,8 +26,8 @@ Kiên tải bản cuối về repo (thay file `.docx` này) sau khi nộp, để
 | Người | Mục | Ngân sách (từ) | Trạng thái hiện tại | Issue |
 |---|---|---|---|---|
 | **Trương Nam Hùng** | 3.2 Face Detection & Verification | 650 | ❌ chưa viết | #66 |
-| | 4.1 Face Verification | 280 + Bảng 3 + Hình 3 | 🟡 Bảng 3 có sẵn, thiếu EER v4+mask, thiếu thảo luận | #66 |
-| | Bảng 2, dòng "Triplet v4 + mask" | — | ❌ thiếu lr / batch / epoch | #66 |
+| | 4.1 Face Verification | 280 + Bảng 3 + Hình 3 | ✅ số liệu đã đủ; còn thảo luận | #66 |
+| | Bảng 2, dòng "Triplet v4 + mask" | — | 🟡 thiếu xác nhận batch/epoch; lr = 10^-3, epoch = 5 trong lệnh fine-tune | #66 |
 | **Nguyễn Hữu Hiếu** | 3.3 Liveness | 420 | ✅ đã rút gọn, chỉ cần duyệt | #67 |
 | | 4.2 Liveness | 280 + Bảng 4 | 🟡 còn 2 TODO xác nhận | #67 |
 | **Bùi Tiến Hưng** | 3.1 Datasets & Preprocessing | 300 + Bảng 1, 2 | 🟡 Bảng 1 và 2 đã có, thiếu phần chữ | #68 |
@@ -62,15 +62,15 @@ Tiêu chí chấm nhấn mạnh **"quality of explanation, organization, and jus
 - [ ] **Cosine và Euclidean:** vì sao trên vector đã chuẩn hoá L2, hai cách cho cùng thứ hạng và cùng AUC.
 - [ ] **Chọn ngưỡng:** FPR = 1 % trên `verification_pairs_val`; vì sao chọn FPR thay vì EER cho bài toán điểm danh (nhận nhầm người tệ hơn bắt đứng lại thêm một lúc).
 - [ ] **Fine-tune khẩu trang** (innovation #16 A): 2 câu, chi tiết để trong report cá nhân.
-- [ ] Điền dòng "Triplet v4 + mask" trong **Bảng 2** (lr, batch, epoch).
+- [ ] Điền dòng "Triplet v4 + mask" trong **Bảng 2**: lr = `10^-3`, epoch = `5`, batch P×K hoặc batch size theo đúng lệnh chạy thực tế (lệnh trong mục đã ghi P?×K?).
 - [ ] References: Schroff et al. (2015), Hermans et al. (2017), Deng et al. (2019), He et al. (2016), Bazarevsky et al. (2019) đã có trong danh sách; kiểm tra lại và thêm nếu thiếu.
 
 ### 4.1 Face Verification — Hùng (280 từ + Bảng 3 + Hình 3)
 - [x] **EER của Triplet v4 + mask:** `0.09574` (Bảng 3 làm tròn `0.096`), ngưỡng tại EER `0.16652`; nguồn `results/tables/TV1/recognition_auc.csv`.
-- [ ] **Hình 3:** vẽ lại `roc_recognition.png` bằng `scripts/make_recognition_report.py roc --include-mask` với Softmax, Triplet v4, ArcFace và v4 + mask. Cần có đủ checkpoint Softmax/ArcFace (hiện chưa có trong `weights/recognition/`); file ROC hiện tại vẫn vẽ Triplet v3.
+- [x] **Hình 3:** file `roc_recognition.png` trong repo đã được thay bằng bản mới khớp Word: legend Triplet (AUC = 0.963), không còn là Triplet v3.
 - [ ] **Giải thích vì sao Triplet thắng và ArcFace thua ở đây.** Không chỉ nói "Triplet tốt hơn", phải nêu nguyên nhân (ví dụ: ArcFace với m = 0.5 trên ảnh 64×64 có hội tụ đủ không, AUC trên dev là 0.983 nhưng trên val chỉ 0.934 thì nói lên điều gì).
-- [ ] Dòng `euclidean_raw` (vector chưa chuẩn hoá) giảm AUC bao nhiêu và vì sao.
-- [ ] **Khẩu trang:** v4 + mask giữ AUC 0.963 trên mặt thường; tăng bao nhiêu trên mặt đeo khẩu trang (số liệu từ `evaluate_masked.py`).
+- [ ] Dòng `euclidean_raw` (vector chưa chuẩn hoá): ArcFace giảm từ 0.934 cosine xuống 0.678 raw (−0.256); v4 + mask giảm từ 0.963 cosine xuống 0.881 raw (−0.082). Giải thích đó là do khoảng cách Euclidean nhạy metric scale và chỉ cosine trên vector đã chuẩn hoá mới dùng cho ranking/app.
+- [x] **Khẩu trang:** v4 + mask giữ AUC 0.963 trên mặt thường (baseline 0.9648, giảm 0.0018). Một ảnh đeo khẩu trang tăng từ 0.8866 lên 0.9374 (+0.0508); cả hai ảnh tăng từ 0.8717 lên 0.9209 (+0.0492). Nguồn: `results/tables/TV1/masked_auc.csv`.
 - [x] **Test webcam (#22):** 40 lượt / 2 thành viên; tại ngưỡng demo 0.50: nhận đúng 57.5%, nhận nhầm người 32.5%, từ chối 10%, leave-one-out unknown được nhận 85%. Đây chỉ là proxy với 2 người, không phải thử nghiệm người lạ thực tế; ngưỡng 0.50 chưa được xác nhận an toàn cho production. Tại 0.80, sai người/unknown đều 0% nhưng chỉ nhận đúng 10%.
 
 ### 3.3 và 4.2 Liveness — Hiếu (420 + 280 từ + Bảng 4)
@@ -115,7 +115,7 @@ Khi rà soát, các bản nháp cũ có những câu sai so với code. Đã s�
 | "Quản lý chỉ xem số liệu **ẩn danh theo phòng ban**" | `emotion_log` lưu **theo từng nhân viên**; dashboard đang hiện **dữ liệu mô phỏng** |
 | "Tuân thủ **EU AI Act Điều 50**" | Điều 5(1)(f) **cấm** nhận diện cảm xúc ở nơi làm việc (trừ lý do y tế hoặc an toàn). Report nói rõ đây là bản demo cho môn học |
 | EMA "0,70 · p_cũ + 0,30 · p_mới" | `ema_alpha: 0.50` |
-| Recognition "AUC 0.9615" (v2) hoặc "ngưỡng 0.3611" (v4) | Model app đang chạy là **v4 + mask: AUC 0.9630, ngưỡng 0.335** |
+| Recognition "AUC 0.9615" (v2) hoặc "ngưỡng 0.3611" (v4) | Model app đang chạy là **v4 + mask: AUC 0.9630**. Ngưỡng app demo hiện là **0.50**; 0.33507 là ngưỡng dataset FPR=1%, còn 0.16652 là điểm EER |
 
 **Quy tắc chung:** mỗi con số phải truy được tới một file trong `results/` hoặc `configs/`. Không chắc thì để `[TODO: ...]`, không đoán.
 

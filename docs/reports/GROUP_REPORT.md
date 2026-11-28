@@ -135,7 +135,7 @@ The epoch with the lowest mean HTER over the CelebA-Spoof validation set and NTK
 | ArcFace | cosine / Euclidean | 0.9336 | 0.139 | 0.574 |
 | Triplet v4 + mask (deployed) | cosine | 0.9630 | 0.096 | **0.600** |
 
-[**Figure 3.** ROC curves of Softmax, Triplet v4, ArcFace, and Triplet v4 + mask (cosine), with the FPR = 1 % line. TODO (Hùng): regenerate `roc_recognition.png`; the current image still shows Triplet v3 and omits the mask fine-tune.]
+[**Figure 3.** ROC curves of Softmax, Triplet v4 + mask, and ArcFace (cosine), with the FPR = 1 % line. The Triplet curve is the deployed `triplet_v4_mask` checkpoint (AUC 0.963).]
 
 **Webcam threshold test (#22).** Across 40 attempts from two enrolled members, the current demo threshold of 0.50 correctly matched 23 (57.5%), matched the wrong member 13 times (32.5%), and rejected 4 (10%). The leave-one-out proxy for an unregistered visitor was accepted 34/40 times (85%); this is not a test with actual unknown visitors. At the dataset threshold 0.33507, the rates were 60% correct, 35% wrong-member, 5% rejected, and 95% leave-one-out accepted. A strict sweep threshold of 0.80 reduced wrong-member and leave-one-out accepts to zero, but correctly matched only 4/40 attempts (10%). We retain 0.50 for the demo usability trade-off only; these two-person results are not production validation.
 

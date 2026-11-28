@@ -6,7 +6,7 @@ Run from the repo root:
 # TEAMMATE NOTE:
 # 1. Run this command from the repository root after updating report result files.
 # 2. It checks the report checklist: verification metrics, ROC image, operating points, and webcam log.
-# 3. Masked AUC is optional; add results/tables/masked_auc.csv only if reporting that experiment.
+# 3. Copy results/tables/masked_auc.csv; it is required for the mask report claims.
 # 4. Put webcam scores in results/webcam_test/attempts_log.csv before final verification.
 # 5. Run: python scripts/check_report_numbers.py
 # 6. OK means the report number matches; TODO means a required checklist item is unfinished.
@@ -30,15 +30,14 @@ ROC_FIGURE = Path("results/figures/TV1/roc_recognition.png")
 PAIRS, N_PAIRS = "verification_pairs_val.txt", "8805"
 
 
-def read(name: str, optional: bool = False) -> list[dict] | None:
+def read(name: str) -> list[dict] | None:
     for folder in (TV1, FALLBACK):
         path = folder / name
         if path.is_file():
             print(f"  using {path}")
             with open(path, newline="", encoding="utf-8") as f:
                 return list(csv.DictReader(f))
-    status = "OPTIONAL NOT FOUND" if optional else "NOT FOUND"
-    print(f"  {status}: {name} (looked in {TV1} and {FALLBACK})")
+    print(f"  NOT FOUND: {name} (looked in {TV1} and {FALLBACK})")
     return None
 
 
@@ -149,7 +148,7 @@ def main() -> int:
         )
 
     print("\n[2] masked_auc.csv")
-    masked = read("masked_auc.csv", optional=True)
+    masked = read("masked_auc.csv")
     if masked:
         by = {r["model"]: r for r in masked}
         for model, cond, claimed in (
@@ -159,7 +158,7 @@ def main() -> int:
         ):
             bad += not check(f"4.1 {model} {cond}", claimed, number(by[model], cond) if model in by else None, 3)
     else:
-        print("  Skipping optional mask-improvement checks.")
+        bad += 1
 
     print("\n[3] recognition_operating_points.csv (TPR/FPR at both report thresholds)")
     ops = read("recognition_operating_points.csv")
@@ -182,9 +181,8 @@ def main() -> int:
     print("\n[4] Figure 3 ROC image")
     if ROC_FIGURE.is_file():
         print(
-            f"  FOUND   {ROC_FIGURE}; visually confirm it shows Softmax, Triplet v4, "
-            "ArcFace, and Triplet v4 + mask (not the older Triplet v3 figure), "
-            "and matches the image embedded in the report"
+            f"  FOUND   {ROC_FIGURE}; visually confirm the legend reads Triplet (AUC = 0.963), "
+            "not the older Triplet v3 legend"
         )
     else:
         print(f"  TODO    missing {ROC_FIGURE}")

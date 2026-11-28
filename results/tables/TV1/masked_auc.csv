@@ -1,0 +1,3 @@
+model,no_mask,one_masked,both_masked
+triplet_v4_best,0.9648,0.8866,0.8717
+triplet_v4_mask_best,0.9630,0.9374,0.9209
