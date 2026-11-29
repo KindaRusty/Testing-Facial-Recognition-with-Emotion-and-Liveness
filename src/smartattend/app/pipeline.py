@@ -298,15 +298,19 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
 
     from .models_loader import load_models
 
+    from .gallery_store import GalleryStore, model_tag
+
     rec, app = cfg["recognition"], cfg["app"]
     models = load_models(cfg)
+    tag = model_tag(resolve(rec["weights"]), models.embedder)
+    gallery, gallery_warning = build_gallery(rec, tag)
     attendance_db = AttendanceDB(resolve(cfg["paths"]["database"]))
     pipeline = Pipeline(
         detector=MediaPipeFaceDetector.from_config(cfg),
         liveness=models.liveness,
         embedder=models.embedder,
         emotion=models.emotion,
-        gallery=InMemoryGallery(rec["metric"], rec["threshold"], rec["top_k"], rec["min_margin"]),
+        gallery=gallery,
         emotion_every_n=cfg["emotion"]["every_n_frames"],
         tracker=IoUTracker(app["tracker_iou_threshold"], app["tracker_max_missed"]),
         attendance=AttendanceDecider.from_config(cfg, last_checkin=attendance_db.last_checkin),
@@ -321,12 +325,10 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
         emotion_neutral_gate=float(cfg["emotion"].get("neutral_gate_threshold", 0.12)),
         security=SecurityMonitor(SecuritySettings.from_config(cfg), attendance_db),
     )
-    pipeline.warnings = models.warnings
+    pipeline.warnings = models.warnings + ([gallery_warning] if gallery_warning else [])
     # Registrations survive a restart: reload the people saved with this recognition model
-    from .gallery_store import GalleryStore, model_tag
-
     try:
-        store = GalleryStore(resolve(cfg["paths"]["database"]), model_tag(resolve(rec["weights"]), models.embedder),
+        store = GalleryStore(resolve(cfg["paths"]["database"]), tag,
                              metric=rec["metric"], threshold=float(rec["threshold"]))
         warning = store.load_into(pipeline.gallery)
         pipeline.gallery_store = store
@@ -337,6 +339,42 @@ def build_pipeline(cfg: dict[str, Any]) -> Pipeline:
         pipeline.warnings.append(f"Registration: saved people could not be loaded ({type(exc).__name__}: {exc}); "
                                  "new registrations last until the app closes")
     return pipeline
+
+
+def build_gallery(rec: dict[str, Any], tag: str) -> tuple[InMemoryGallery, str | None]:
+    """Gallery from config.yaml `recognition:`; with score_norm: asnorm, a cohort-normalised one.
+
+    The cohort file must have been built for this exact recognition model (`tag`, gallery_store.model_tag);
+    otherwise the statistics would be meaningless, so the app warns and uses plain cosine instead.
+    Returns (gallery, warning or None).
+    """
+    plain = InMemoryGallery(rec["metric"], rec["threshold"], rec["top_k"], rec["min_margin"])
+    mode = str(rec.get("score_norm", "none")).lower()
+    if mode in ("none", "", "false"):
+        return plain, None
+    if mode != "asnorm":
+        return plain, f"recognition.score_norm {mode!r} is unknown (none | asnorm) - using plain cosine"
+    path = Path(resolve(rec.get("cohort", "")))
+    if tag == "dummy":
+        return plain, None  # dummy embedder: nothing to normalise
+    try:
+        with np.load(path) as data:
+            cohort, cohort_tag = data["cohort"], str(data["model_tag"])
+    except (OSError, KeyError, ValueError) as exc:
+        return plain, (f"Score normalisation off: cannot read the cohort {path.name} ({type(exc).__name__}); "
+                       "build it with: python -m smartattend.recognition.score_norm build-cohort")
+    if cohort_tag != tag:
+        return plain, (f"Score normalisation off: {path.name} was built for {cohort_tag.split(':')[0]}, "
+                       f"not for {tag.split(':')[0]} - rebuild it (score_norm build-cohort)")
+    margin = float(rec.get("norm_min_margin", 0.5))
+    gallery = InMemoryGallery(
+        "cosine", float(rec["norm_threshold"]), rec["top_k"], margin, cohort=cohort,
+        cohort_k=int(rec.get("cohort_k", 100)),
+        score_unit=margin / float(rec["min_margin"]) if float(rec["min_margin"]) > 0 else 10.0,
+    )
+    logger.info("AS-norm scoring: %d cohort identities, k=%s, threshold %.2f", len(cohort), gallery.cohort_k,
+                gallery.threshold)
+    return gallery, None
 
 
 class _ScoreLog:

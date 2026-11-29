@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import (
     QApplication,
     QFrame,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QListWidget,
     QMainWindow,
@@ -38,7 +39,7 @@ from .video_thread import ProcessFn, VideoThread
 
 logger = logging.getLogger(__name__)
 
-BUTTON_NAMES = ("Register", "History", "Dashboard", "Export report", "Settings")
+BUTTON_NAMES = ("Register", "Add photos", "History", "Dashboard", "Export report", "Settings")
 PANEL_WIDTH = 280
 ALERT_THUMB_SIZE = 64
 ALERT_STYLE = "background-color: #c62828; color: white;"
@@ -69,6 +70,7 @@ class MainWindow(QMainWindow):
         self.video_thread = VideoThread(cfg["app"]["camera_index"], process_frame, parent=self)
         self.video_thread.frame_ready.connect(self.on_frame)
         self.video_thread.error.connect(self.on_error)
+        self.video_thread.status.connect(self.video_label.setText)
         self.video_thread.registration_progress.connect(self._on_registration_progress)
         self.video_thread.registration_done.connect(self._on_registration_done)
         self.video_thread.registration_failed.connect(self._on_registration_failed)
@@ -104,6 +106,7 @@ class MainWindow(QMainWindow):
         self.buttons: dict[str, QPushButton] = {}
         handlers = {
             "Register": self.open_register_dialog,
+            "Add photos": self.open_add_photos_dialog,
             "History": self.open_history_dialog,
             "Dashboard": self.open_dashboard_dialog,
             "Export report": self.open_export_dialog,
@@ -287,14 +290,15 @@ class MainWindow(QMainWindow):
 
     # ---- Registration (issue #47) -------------------------------------------------------
 
-    def open_register_dialog(self) -> None:
+    def open_register_dialog(self, existing: tuple[str, str] | None = None) -> None:
         if self.gallery is None:
             self.statusBar().showMessage("Register: no face gallery attached to the pipeline", 3000)
             return
         if self.register_dialog is not None:
             self.register_dialog.raise_()
             return
-        dialog = RegisterDialog(self.registration.samples, lambda code: code in self.gallery, parent=self)
+        dialog = RegisterDialog(self.registration.samples, lambda code: code in self.gallery, parent=self,
+                                existing=existing if isinstance(existing, tuple) else None)
         dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.capture_requested.connect(self._start_registration)
         dialog.capture_cancelled.connect(self.video_thread.cancel_registration)
@@ -302,6 +306,21 @@ class MainWindow(QMainWindow):
         self.register_dialog = dialog
         self.banner.hide()
         dialog.open()  # window-modal but non-blocking: the video keeps running behind it
+
+    def open_add_photos_dialog(self) -> None:
+        """Add photos to a registered person, e.g. in a dark room where their score is too low."""
+        if self.gallery is None or len(self.gallery) == 0:
+            self.statusBar().showMessage("Add photos: register the person first", 4000)
+            return
+        person = self.choose_person(self.gallery.employees())
+        if person is not None:
+            self.open_register_dialog(existing=person)
+
+    def choose_person(self, employees: dict[str, str]) -> tuple[str, str] | None:
+        """Pick (employee_id, name) from the registered people (patched in tests)."""
+        labels = {f"{name} ({code})": (code, name) for code, name in sorted(employees.items(), key=lambda kv: kv[1])}
+        label, ok = QInputDialog.getItem(self, "Add photos", "Add photos to:", list(labels), 0, False)
+        return labels[label] if ok and label in labels else None
 
     def _start_registration(self, _code: str, _name: str) -> None:
         self._registration_capture = self.video_thread.start_registration(self.registration)
@@ -328,6 +347,9 @@ class MainWindow(QMainWindow):
         self._registration_capture = None
         embeddings = [sample.embedding for sample in capture.samples]
         dialog.show_photos([sample.photo_rgb for sample in capture.samples])
+        if dialog.existing is not None:
+            self._finish_add_photos(dialog, embeddings)
+            return
         dialog.set_progress(len(embeddings), self.registration.samples, "Checking for duplicates...")
         duplicate = self.gallery.find_duplicate(embeddings)
         if duplicate is not None:
@@ -346,6 +368,30 @@ class MainWindow(QMainWindow):
                 self.gallery_store.save(dialog.employee_id, dialog.full_name, embeddings)
             except Exception as exc:  # noqa: BLE001 - recognised for this session even if saving fails
                 logger.exception("Could not save the registration of %s", dialog.employee_id)
+                message += f" - NOT saved for next time ({type(exc).__name__}: {exc})"
+        self.statusBar().showMessage(message, 8000)
+        dialog.registration_saved(message)
+
+    def _finish_add_photos(self, dialog: RegisterDialog, embeddings: list) -> None:
+        """Add the new photos only if they look most like the chosen person.
+
+        Otherwise anybody could add their own face to a colleague's profile and check in as them.
+        The new photos may score below the threshold (that is why they are added), so the test is
+        "this person ranks first", not "this person is accepted".
+        """
+        code, name = dialog.existing
+        ranked = self.gallery.rank(np.mean(np.stack(embeddings), axis=0))
+        if ranked and ranked[0][1] != code:
+            dialog.capture_failed(f"Not added: these photos look more like {ranked[0][2]} ({ranked[0][1]}) "
+                                  f"than {name}.")
+            return
+        total = self.gallery.add_samples(code, embeddings)
+        message = f"Added {len(embeddings)} photos to {name} ({code}), {total} in total"
+        if self.gallery_store is not None:
+            try:
+                self.gallery_store.save(code, name, self.gallery.samples_of(code))
+            except Exception as exc:  # noqa: BLE001 - used for this session even if saving fails
+                logger.exception("Could not save the added photos of %s", code)
                 message += f" - NOT saved for next time ({type(exc).__name__}: {exc})"
         self.statusBar().showMessage(message, 8000)
         dialog.registration_saved(message)

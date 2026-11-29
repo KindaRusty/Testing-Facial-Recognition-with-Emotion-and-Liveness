@@ -101,6 +101,65 @@ def test_video_thread_reports_closed_camera(app, monkeypatch):
     assert len(errors) == 1 and "camera 3" in errors[0]
 
 
+def test_closing_while_the_camera_opens_ends_the_thread(app, monkeypatch):
+    """Regression: stop() during a slow camera open was overwritten by the loop's own start flag,
+    so the thread ran forever and closing the window froze the app."""
+    thread = video_thread.VideoThread(0, lambda idx, frame: [idx])
+
+    def slow_open(index):
+        thread.stop()  # the user closes the window while VideoCapture() is still busy
+        return FakeCapture(index, n_frames=1000)
+
+    monkeypatch.setattr(video_thread.cv2, "VideoCapture", slow_open)
+    received = []
+    thread.frame_ready.connect(lambda image, results, fps: received.append(results))
+    thread.run()
+    assert received == []  # no frame processed after the stop
+
+
+class StuckCapture(FakeCapture):
+    """A camera whose read() blocks until it is released (a hung driver)."""
+
+    def __init__(self, index):
+        super().__init__(index)
+        import threading
+
+        self.released = threading.Event()
+
+    def read(self):
+        self.released.wait(10)
+        return False, None
+
+    def release(self):
+        self.released.set()
+
+
+def test_stop_does_not_hang_on_a_stuck_camera(app, monkeypatch):
+    import time
+
+    stuck = StuckCapture(0)
+    monkeypatch.setattr(video_thread.cv2, "VideoCapture", lambda index: stuck)
+    thread = video_thread.VideoThread(0, lambda idx, frame: [idx])
+    thread.start()
+    deadline = time.time() + 5
+    while thread._cap is None and time.time() < deadline:
+        time.sleep(0.01)
+    t0 = time.time()
+    thread.stop(wait_ms=300)
+    assert thread.isFinished()
+    assert stuck.released.is_set()  # released from outside, which unblocked read()
+    assert time.time() - t0 < 3
+
+
+def test_video_thread_reports_that_the_camera_is_opening(app, monkeypatch):
+    monkeypatch.setattr(video_thread.cv2, "VideoCapture", lambda i: FakeCapture(i, opened=False))
+    thread = video_thread.VideoThread(2)
+    statuses = []
+    thread.status.connect(statuses.append)
+    thread.run()
+    assert statuses == ["Opening camera 2 ..."]
+
+
 def test_main_window_layout_and_frame_update(app):
     window = MainWindow(load_config())
     assert tuple(window.buttons) == BUTTON_NAMES
@@ -390,6 +449,48 @@ def test_pipeline_reports_the_live_threshold():
     gallery.set_threshold(0.99)
     assert gallery.threshold == pytest.approx(0.99)
     assert pipeline(1, frame)[0].threshold == pytest.approx(0.99)
+
+
+def test_threshold_is_saved_when_a_formatter_moved_the_value_to_the_next_line(tmp_path):
+    from smartattend.app.dialogs import write_recognition_threshold
+
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "recognition:\n"
+        "  threshold:\n"
+        "    0.50 # long comment\n"
+        "  norm_threshold: 3.75 # z\n"
+        "liveness:\n"
+        "  threshold: 0.50\n",
+        encoding="utf-8",
+    )
+    write_recognition_threshold(config, 0.61)
+    write_recognition_threshold(config, 4.2, "norm_threshold")
+    cfg = load_config(config)
+    assert cfg["recognition"]["threshold"] == pytest.approx(0.61)
+    assert cfg["recognition"]["norm_threshold"] == pytest.approx(4.2)
+    assert cfg["liveness"]["threshold"] == pytest.approx(0.50)
+    assert "# long comment" in config.read_text(encoding="utf-8")
+
+
+def test_settings_dialog_edits_the_as_norm_threshold(app, tmp_path):
+    from smartattend.app.dialogs import SettingsDialog
+    from smartattend.app.gallery import InMemoryGallery
+    from smartattend.common.config import DEFAULT_CONFIG
+
+    config = tmp_path / "config.yaml"
+    config.write_text(DEFAULT_CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
+    cohort = np.eye(4, dtype=np.float32)
+    gallery = InMemoryGallery("cosine", 3.75, cohort=cohort, cohort_k=2)
+    dialog = SettingsDialog(gallery, config)
+    dialog.threshold_spin.setValue(5.5)  # outside the 0-1 cosine range
+    assert gallery.threshold == pytest.approx(5.5)
+    dialog.save()
+    cfg = load_config(config)
+    assert cfg["recognition"]["norm_threshold"] == pytest.approx(5.5)
+    assert cfg["recognition"]["threshold"] == load_config()["recognition"]["threshold"]  # plain one untouched
+    assert "norm_threshold" in dialog.status_label.text()
+    dialog.close()
 
 
 def test_settings_dialog_applies_the_threshold_live_and_saves_it(app, tmp_path):

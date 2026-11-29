@@ -33,6 +33,10 @@ MAX_READ_FAILURES = 30
 # and stop only when this many frames in a row fail.
 MAX_PROCESS_ERRORS = 30
 READ_RETRY_MS = 30
+# Closing the window waits this long for the loop to end; a camera driver that is stuck inside
+# open/read is then released from outside, and as a last resort the thread is terminated, so the
+# window always closes instead of freezing.
+STOP_WAIT_MS = 3000
 
 
 def bgr_to_qimage(frame_bgr: np.ndarray) -> QImage:
@@ -51,6 +55,7 @@ class VideoThread(QThread):
 
     frame_ready = pyqtSignal(QImage, list, float)  # frame, results, fps
     error = pyqtSignal(str)
+    status = pyqtSignal(str)  # e.g. "Opening camera 0 ..." while nothing is shown yet
     registration_progress = pyqtSignal(object, int, int, str)  # capture, accepted, needed, hint
     registration_done = pyqtSignal(object)  # completed RegistrationCapture
     registration_failed = pyqtSignal(object, str)  # capture, message
@@ -59,7 +64,10 @@ class VideoThread(QThread):
         super().__init__(parent)
         self.camera_index = camera_index
         self.process_frame = process_frame
-        self._running = False
+        # Set once by stop() and never cleared: a stop that arrives while the camera is still opening
+        # must end the thread too (a plain "running" flag set after opening would overwrite it)
+        self._stop_requested = False
+        self._cap = None  # current cv2.VideoCapture, so stop() can release a camera stuck in read()
         self._capture_lock = Lock()
         self._capture: RegistrationCapture | None = None
 
@@ -112,18 +120,22 @@ class VideoThread(QThread):
         return results
 
     def run(self) -> None:
-        cap = self._open_camera()
+        self.status.emit(f"Opening camera {self.camera_index} ...")
+        cap = self._cap = self._open_camera()
+        if self._stop_requested:  # the window was closed while the camera was opening
+            if cap is not None:
+                cap.release()
+            return
         if cap is None:
             self.error.emit(f"Cannot open camera {self.camera_index}. Close other apps using the camera "
                             "or start with --camera 1.")
             return
 
-        self._running = True
         frame_idx, fps, prev = 0, 0.0, time.perf_counter()
         read_failures = process_errors = 0
         reopened = False
         try:
-            while self._running:
+            while not self._stop_requested:
                 ok, frame = cap.read()
                 if not ok or frame is None or frame.size == 0:
                     read_failures += 1
@@ -136,7 +148,7 @@ class VideoThread(QThread):
                     logger.warning("No frame from camera %s for %d reads: reopening it", self.camera_index,
                                    read_failures)
                     cap.release()
-                    cap = self._open_camera()
+                    cap = self._cap = self._open_camera()
                     reopened, read_failures = True, 0
                     if cap is None:
                         self.error.emit("Camera stopped sending frames.")
@@ -167,7 +179,24 @@ class VideoThread(QThread):
             if cap is not None:
                 cap.release()
 
-    def stop(self) -> None:
-        """Ask the loop to finish and block until the camera is released."""
-        self._running = False
-        self.wait()
+    def stop(self, wait_ms: int = STOP_WAIT_MS) -> None:
+        """Ask the loop to finish and wait for it, but never block the window forever.
+
+        A webcam driver can hang inside open() or read() (camera busy in another app, USB hiccup).
+        Then the camera is released from here, which unblocks most drivers, and if the thread is
+        still stuck it is terminated: the app is closing, so losing that thread is harmless.
+        """
+        self._stop_requested = True
+        if self.wait(wait_ms):
+            return
+        logger.warning("Video thread did not stop within %d ms: releasing the camera", wait_ms)
+        cap = self._cap
+        if cap is not None:
+            try:
+                cap.release()
+            except Exception:  # noqa: BLE001 - best effort while closing
+                logger.exception("Releasing the camera failed")
+        if not self.wait(wait_ms):
+            logger.error("Video thread still blocked in the camera driver: terminating it")
+            self.terminate()
+            self.wait(1000)

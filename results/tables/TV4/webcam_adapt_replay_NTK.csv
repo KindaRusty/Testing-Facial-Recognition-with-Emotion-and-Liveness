@@ -1,0 +1,7 @@
+weights,person,clip,frames,correct_checkin,wrong_checkins,wrong_ids,seconds_to_checkin
+triplet_v4_mask_best,NTK,bright_near,32,1,0,,0.58
+triplet_v4_mask_best,NTK,dark_near,70,1,0,,2.67
+triplet_v4_mask_best,NTK,dim_near,58,1,0,,0.58
+webcam+celeba+kd_without_NTK,NTK,bright_near,32,1,0,,0.58
+webcam+celeba+kd_without_NTK,NTK,dark_near,70,1,0,,1.42
+webcam+celeba+kd_without_NTK,NTK,dim_near,58,1,0,,0.58
