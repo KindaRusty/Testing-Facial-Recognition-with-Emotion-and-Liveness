@@ -1,0 +1,5 @@
+model,held_out,n_probes,correct,wrong_person,rejected,unknown_accepted,auc,tar_far1,genuine_mean,impostor_max_mean,gap,celeba_auc,celeba_tar_far1
+baseline,NTK,266,0.6128,0.015,0.3722,0.297,0.8417,0.4023,0.6307,0.5339,0.0968,0.973,0.793
+webcam+celeba+kd,NTK,266,0.5564,0.0789,0.3647,0.5226,0.9062,0.1955,0.6036,0.5018,0.1018,0.9748,0.8053
+webcam+celeba,NTK,266,0.6729,0.0902,0.2368,0.7406,0.9119,0.2143,0.6775,0.5772,0.1004,0.9754,0.8027
+webcam_only,NTK,266,0.6278,0.0714,0.3008,0.4586,0.9196,0.2368,0.6127,0.4653,0.1474,0.9394,0.5973

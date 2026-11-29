@@ -385,3 +385,85 @@ def test_video_thread_collects_registration_samples(app, monkeypatch):
     for sample, second in zip(done[0].samples, range(2, 17, 2)):
         assert np.array_equal(sample.photo_rgb, sharp_crop(second))
     assert thread._capture is None
+
+
+# --------------------------------------------------------------------------- #
+# "Add photos": more samples for a registered person (e.g. in a dark room)
+# --------------------------------------------------------------------------- #
+class SavingStore:
+    def __init__(self):
+        self.saved = {}
+
+    def save(self, code, name, embeddings):
+        self.saved[code] = (name, len(embeddings))
+
+
+def _add_photos_window(gallery, person):
+    window = registration_window(gallery)
+    window.gallery_store = SavingStore()
+    window.choose_person = lambda employees: person
+    window.buttons["Add photos"].click()
+    dialog = window.register_dialog
+    assert dialog is not None and dialog.existing == person
+    assert dialog.id_edit.text() == person[0] and dialog.id_edit.isReadOnly()
+    dialog.start_button.click()  # the ID is already taken, but that is the point here
+    assert window.video_thread._capture is not None
+    return window, dialog
+
+
+def test_add_photos_adds_samples_to_the_chosen_person_and_saves_them(app):
+    embedder = DummyEmbedder()
+    gallery = InMemoryGallery()
+    gallery.enroll("EMP001", "John Smith", [embedder.embed(sharp_crop(1))])
+    gallery.enroll("EMP002", "Jane Doe", [embedder.embed(sharp_crop(2))])
+    window, dialog = _add_photos_window(gallery, ("EMP001", "John Smith"))
+    for _ in range(8):
+        window.video_thread._feed_registration([face_result(sharp_crop(1))])
+    assert len(gallery.samples_of("EMP001")) == 9
+    assert len(gallery.samples_of("EMP002")) == 1
+    assert window.gallery_store.saved == {"EMP001": ("John Smith", 9)}
+    assert "Added 8 photos to John Smith" in dialog.hint_label.text()
+    window.close()
+
+
+def test_add_photos_refuses_a_face_that_looks_like_someone_else(app):
+    embedder = DummyEmbedder()
+    gallery = InMemoryGallery()
+    gallery.enroll("EMP001", "John Smith", [embedder.embed(sharp_crop(1))])
+    gallery.enroll("EMP002", "Jane Doe", [embedder.embed(sharp_crop(2))])
+    window, dialog = _add_photos_window(gallery, ("EMP001", "John Smith"))
+    for _ in range(8):  # Jane in front of the camera tries to add her face to John
+        window.video_thread._feed_registration([face_result(sharp_crop(2))])
+    assert len(gallery.samples_of("EMP001")) == 1
+    assert window.gallery_store.saved == {}
+    assert "look more like Jane Doe" in dialog.error_label.text()
+    window.close()
+
+
+def test_add_photos_needs_a_registered_person(app):
+    window = registration_window(InMemoryGallery())
+    window.choose_person = lambda employees: pytest.fail("nobody to choose")
+    window.buttons["Add photos"].click()
+    assert window.register_dialog is None
+    window.close()
+
+
+def test_add_samples_keeps_the_first_registration_and_the_adaptive_template():
+    rng = np.random.default_rng(0)
+
+    def unit(n):
+        x = rng.normal(size=(n, 8)).astype(np.float32)
+        return list(x / np.linalg.norm(x, axis=1, keepdims=True))
+
+    gallery = InMemoryGallery("cosine", -1.0)
+    first = unit(4)
+    gallery.enroll("A", "A", first)
+    assert gallery.adapt("A", first[0], margin=0.0)  # adds the adaptive template as the last row
+    for _ in range(5):
+        total = gallery.add_samples("A", unit(4), max_samples=10)
+    assert total == 10
+    kept = gallery.samples_of("A")
+    assert len(kept) == 10 and all(np.allclose(kept[i], first[i]) for i in range(4))
+    assert len(gallery._people["A"][1]) == 11  # + the adaptive template, still last
+    with pytest.raises(KeyError):
+        gallery.add_samples("nobody", unit(1))

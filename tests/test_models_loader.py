@@ -149,6 +149,7 @@ def test_build_pipeline_exposes_loader_warnings(real_cfg, tmp_path):
     from smartattend.app.pipeline import build_pipeline
 
     real_cfg["paths"]["database"] = str(tmp_path / "smartattend.db")
+    real_cfg["recognition"]["score_norm"] = "none"  # this test is about the model loader's warnings only
     pipeline = build_pipeline(real_cfg)
     try:
         assert isinstance(pipeline.embedder, TorchFaceEmbedder)

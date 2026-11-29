@@ -33,9 +33,12 @@ class RegisterDialog(QDialog):
     capture_requested = pyqtSignal(str, str)  # employee_id, name
     capture_cancelled = pyqtSignal()
 
-    def __init__(self, n_samples: int, is_taken: Callable[[str], bool], parent=None):
+    def __init__(self, n_samples: int, is_taken: Callable[[str], bool], parent=None,
+                 existing: tuple[str, str] | None = None):
+        """existing=(employee_id, name): "Add photos" mode for a registered person (form locked)."""
         super().__init__(parent)
-        self.setWindowTitle("Register new person")
+        self.existing = existing
+        self.setWindowTitle("Add photos" if existing else "Register new person")
         self.n_samples = n_samples
         self.is_taken = is_taken
         self.capturing = False
@@ -60,6 +63,12 @@ class RegisterDialog(QDialog):
         self.photo_preview = QScrollArea()
         self.photo_preview.setWidgetResizable(True)
         self.photo_preview.hide()
+
+        if existing is not None:
+            self.id_edit.setText(existing[0])
+            self.name_edit.setText(existing[1])
+            self.name_edit.setReadOnly(True)
+            self.id_edit.setReadOnly(True)
 
         self.start_button = QPushButton("Start auto capture")
         self.start_button.setDefault(True)
@@ -97,7 +106,7 @@ class RegisterDialog(QDialog):
             return "Please enter the full name."
         if not self.employee_id:
             return "Please enter the employee ID."
-        if self.is_taken(self.employee_id):
+        if self.existing is None and self.is_taken(self.employee_id):
             return f"Employee ID {self.employee_id} is already registered."
         return None
 
@@ -181,11 +190,12 @@ class RegisterDialog(QDialog):
         super().reject()
 
 
-def write_recognition_threshold(config_path: str | Path, threshold: float) -> None:
-    """Replace the value of `recognition.threshold` in config.yaml, keeping every comment and line.
+def write_recognition_threshold(config_path: str | Path, threshold: float, key: str = "threshold") -> None:
+    """Replace the value of `recognition.<key>` in config.yaml, keeping every comment and line.
 
     Edits the text rather than dumping YAML, so the hand-written comments survive. Only the
-    `threshold:` line inside the `recognition:` block is touched (liveness has one too).
+    `<key>:` line inside the `recognition:` block is touched (liveness has a `threshold` too).
+    key is "threshold" (plain cosine) or "norm_threshold" (AS-norm scoring).
     """
     path = Path(config_path)
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
@@ -194,12 +204,23 @@ def write_recognition_threshold(config_path: str | Path, threshold: float) -> No
         if re.match(r"^\S", line):  # a top-level key starts a new block
             in_block = line.startswith("recognition:")
             continue
-        match = re.match(r"^(\s+threshold:\s*)[-+0-9.eE]+", line)
-        if in_block and match:
+        if not in_block:
+            continue
+        match = re.match(rf"^(\s+{re.escape(key)}:\s*)[-+0-9.eE]+", line)
+        if match:
             lines[i] = f"{match.group(1)}{threshold:.2f}{line[match.end():]}"
             path.write_text("".join(lines), encoding="utf-8")
             return
-    raise ValueError(f"No recognition.threshold line in {path}")
+        # a YAML formatter (e.g. Prettier) may move a long-commented value to the next line:
+        #   threshold:
+        #     0.50 # comment
+        if re.match(rf"^\s+{re.escape(key)}:\s*$", line) and i + 1 < len(lines):
+            value = re.match(r"^(\s+)[-+0-9.eE]+", lines[i + 1])
+            if value:
+                lines[i + 1] = f"{value.group(1)}{threshold:.2f}{lines[i + 1][value.end():]}"
+                path.write_text("".join(lines), encoding="utf-8")
+                return
+    raise ValueError(f"No recognition.{key} line in {path}")
 
 
 class SettingsDialog(QDialog):
@@ -219,13 +240,19 @@ class SettingsDialog(QDialog):
 
         self.threshold_spin = QDoubleSpinBox()
         cosine = gallery.metric == "cosine"
-        self.threshold_spin.setRange(0.0, 1.0 if cosine else 4.0)
+        normalised = bool(getattr(gallery, "normalised", False))
+        self.config_key = "norm_threshold" if normalised else "threshold"
+        if normalised:  # AS-norm z scores: roughly -5 for strangers to 15+ for the same person
+            self.threshold_spin.setRange(-10.0, 30.0)
+        else:
+            self.threshold_spin.setRange(0.0, 1.0 if cosine else 4.0)
         self.threshold_spin.setSingleStep(0.01)
         self.threshold_spin.setDecimals(2)
         self.threshold_spin.setValue(gallery.threshold)
         self.threshold_spin.valueChanged.connect(self.gallery.set_threshold)  # live: next frame uses it
         form = QFormLayout()
-        form.addRow(f"Recognition threshold ({gallery.metric}):", self.threshold_spin)
+        unit = "AS-norm score" if normalised else gallery.metric
+        form.addRow(f"Recognition threshold ({unit}):", self.threshold_spin)
 
         rule = "a face is accepted when score ≥ threshold" if cosine else "accepted when distance ≤ threshold"
         hint = f"Applied immediately; {rule}. Raise it if a stranger gets a green box."
@@ -258,8 +285,8 @@ class SettingsDialog(QDialog):
     def save(self) -> None:
         value = self.threshold_spin.value()
         try:
-            write_recognition_threshold(self.config_path, value)
+            write_recognition_threshold(self.config_path, value, self.config_key)
         except (OSError, ValueError) as exc:
             self.status_label.setText(f"Not saved: {exc}")
             return
-        self.status_label.setText(f"Saved recognition.threshold = {value:.2f} to {self.config_path.name}")
+        self.status_label.setText(f"Saved recognition.{self.config_key} = {value:.2f} to {self.config_path.name}")

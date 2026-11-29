@@ -16,20 +16,36 @@ recognition: # Member 1 - embedding, face database, matching
   model: triplet # softmax | triplet | arcface - pick the one with the best AUC
   backbone: resnet18
   embedding_dim: 512
-  remove_maxpool: true  # fallback when the .json next to the weights is missing (training used --remove-maxpool)
-  input_size: 64      # set to the dataset's native resolution after scripts/inspect_face_dataset.py;
-                      # the 64x64 detector crop is resized to this inside inference
-  weights: weights/recognition/triplet_v4_mask_best.pth   # AUC 0.9630, TPR@FPR1% 0.6000 (masked fine-tune of triplet_v4, issue #16 A)
-  metric: cosine      # cosine | euclidean
-  threshold: 0.50 # FINAL for the deployed app (#22). Dataset operating point is 0.335 (FPR=1% on
+  remove_maxpool: true # fallback when the .json next to the weights is missing (training used --remove-maxpool)
+  input_size:
+    64 # set to the dataset's native resolution after scripts/inspect_face_dataset.py;
+    # the 64x64 detector crop is resized to this inside inference
+  weights: weights/recognition/triplet_v4_mask_best.pth # AUC 0.9630, TPR@FPR1% 0.6000 (masked fine-tune of triplet_v4, issue #16 A)
+  metric: cosine # cosine | euclidean
+  threshold:
+    0.50 # FINAL for the deployed app (#22). Dataset operating point is 0.335 (FPR=1% on
     # verification_pairs_val, thr_fpr1 0.33507), but on the webcam different people score ~0.52 mean against
     # each other, so at 0.335 every newcomer was shown as a registered person (lowered from a first webcam value of 0.60).
     # Dataset TPR/FPR at 0.50: results/tables/TV1/recognition_operating_points.csv (evaluate.py --at-threshold)
   adaptive_template: false # #16 B: true = update the template after a confident REAL login (score >= threshold + 0.1)
-  top_k: 2            # person score = mean of their 2 best registration samples (1 = nearest sample)
-  min_margin: 0.05    # best person must beat the 2nd-best person by this much, else Unknown
-  min_det_score: 0.7  # recognition quality gate: lower detector score -> "Face unclear", not a guess
-  min_sharpness: 40   # ... or Laplacian variance of the crop <= this (registration uses the stricter 80)
+  top_k: 2 # person score = mean of their 2 best registration samples (1 = nearest sample)
+  min_margin: 0.05 # best person must beat the 2nd-best person by this much, else Unknown
+  min_det_score: 0.7 # recognition quality gate: lower detector score -> "Face unclear", not a guess
+  min_sharpness: 40 # ... or Laplacian variance of the crop <= this (registration uses the stricter 80)
+  # Cohort score normalisation (Kien's innovation, app/gallery.py + recognition/score_norm.py).
+  # asnorm: every cosine is rescaled by how similar the face and the registration sample are to their
+  # cohort_k closest strangers (CelebA-Spoof train identities), so a webcam face that looks like everybody
+  # is no longer handed to a look-alike colleague. none = plain cosine with threshold / min_margin above.
+  # Webcam test (results/tables/TV4/score_norm_webcam.csv): at the same stranger-accept rate as cosine 0.50,
+  # wrong-person frames 6.6% -> 3.5%; TAR@FAR1% 0.391 -> 0.452. The cohort file is built for ONE recognition
+  # model (python -m smartattend.recognition.score_norm build-cohort); with another model the app warns
+  # and falls back to plain cosine.
+  score_norm: asnorm # none | asnorm
+  cohort: weights/recognition/cohort_celeba_triplet_v4_mask.npz
+  cohort_k: 100 # chosen on CelebA-Spoof validation pairs (TAR@FAR1% 0.760 vs 0.730 for plain cosine)
+  norm_threshold: 3.4 # z units, set in live tests (Settings edits this one). Webcam frames: wrong person 4.5%
+  # (cosine 0.50: 6.6%), strangers accepted 29.0% (21.6%). 3.75 would match cosine 0.50's stranger rate.
+  norm_min_margin: 0.50 # z units; the 0.05 cosine margin divided by the 0.10 spread of webcam-to-cohort cosines
 
 liveness: # Member 2 - liveness detection
   backbone: mobilenetv3_small_100
