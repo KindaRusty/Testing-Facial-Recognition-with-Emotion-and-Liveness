@@ -25,9 +25,9 @@ Kiên tải bản cuối về repo (thay file `.docx` này) sau khi nộp, để
 
 | Người | Mục | Ngân sách (từ) | Trạng thái hiện tại | Issue |
 |---|---|---|---|---|
-| **Trương Nam Hùng** | 3.2 Face Detection & Verification | 650 | ❌ chưa viết | #66 |
-| | 4.1 Face Verification | 280 + Bảng 3 + Hình 3 | ✅ số liệu đã đủ; còn thảo luận | #66 |
-| | Bảng 2, dòng "Triplet v4 + mask" | — | 🟡 thiếu xác nhận batch/epoch; lr = 10^-3, epoch = 5 trong lệnh fine-tune | #66 |
+| **Trương Nam Hùng** | 3.2 Face Detection & Verification | 650 | 🟡 số liệu và siêu tham số đã đủ; chưa viết phần chữ | #66 |
+| | 4.1 Face Verification | 280 + Bảng 3 + Hình 3 | 🟡 số liệu đã đủ; còn hoàn thiện giải thích so sánh | #66 |
+| | Bảng 2, dòng "Triplet v4 + mask" | — | ✅ đã xác nhận: lr = 2×10^-5, epoch = 5, P×K = 32×4, batch = 128 | #66 |
 | **Nguyễn Hữu Hiếu** | 3.3 Liveness | 420 | ✅ đã rút gọn, chỉ cần duyệt | #67 |
 | | 4.2 Liveness | 280 + Bảng 4 | 🟡 còn 2 TODO xác nhận | #67 |
 | **Bùi Tiến Hưng** | 3.1 Datasets & Preprocessing | 300 + Bảng 1, 2 | 🟡 Bảng 1 và 2 đã có, thiếu phần chữ | #68 |
@@ -56,20 +56,20 @@ Tiêu chí chấm nhấn mạnh **"quality of explanation, organization, and jus
 - [ ] Kiểm tra lại số liệu trong Bảng 1 và các dòng emotion của Bảng 2.
 
 ### 3.2 Face Detection & Verification — Hùng (650 từ)
-- [ ] **Detection và căn chỉnh:** MediaPipe, xoay theo đường nối hai mắt, margin 60 %, **vì sao** margin phải khớp với cách crop của dataset (có `results/figures/crop_comparison.png` nếu cần).
-- [ ] **Backbone:** ResNet-18 sửa cho ảnh 64×64 (bỏ max-pool, **vì sao**), đầu ra 512 chiều, chuẩn hoá L2.
-- [ ] **Ba loss, mỗi loss một công thức:** Softmax (cross-entropy trên 4.000 người), Triplet (batch-hard mining, lấy mẫu P = 32 × K = 4, margin 0.2), ArcFace (s = 30, m = 0.5). Với mỗi loss: tối ưu cái gì, vì sao giúp được bài toán verification.
-- [ ] **Cosine và Euclidean:** vì sao trên vector đã chuẩn hoá L2, hai cách cho cùng thứ hạng và cùng AUC.
-- [ ] **Chọn ngưỡng:** FPR = 1 % trên `verification_pairs_val`; vì sao chọn FPR thay vì EER cho bài toán điểm danh (nhận nhầm người tệ hơn bắt đứng lại thêm một lúc).
-- [ ] **Fine-tune khẩu trang** (innovation #16 A): 2 câu, chi tiết để trong report cá nhân.
-- [ ] Điền dòng "Triplet v4 + mask" trong **Bảng 2**: lr = `10^-3`, epoch = `5`, batch P×K hoặc batch size theo đúng lệnh chạy thực tế (lệnh trong mục đã ghi P?×K?).
-- [ ] References: Schroff et al. (2015), Hermans et al. (2017), Deng et al. (2019), He et al. (2016), Bazarevsky et al. (2019) đã có trong danh sách; kiểm tra lại và thêm nếu thiếu.
+- [x] **Detection và căn chỉnh:** MediaPipe, xoay theo đường nối hai mắt, margin 60 %, **vì sao** margin phải khớp với cách crop của dataset; code dùng cùng margin cho train và app.
+- [x] **Backbone:** ResNet-18 sửa cho ảnh 64×64 bằng cách bỏ max-pool; đầu ra 512 chiều, chuẩn hoá L2.
+- [x] **Ba loss, mỗi loss một công thức:** Softmax (cross-entropy trên 4.000 người), Triplet (batch-hard mining, P = 32 × K = 4, margin 0.2), ArcFace (s = 30, m = 0.5). Ghi rõ mục tiêu tối ưu và ý nghĩa của từng loss cho verification.
+- [x] **Cosine và Euclidean:** với embedding đã chuẩn hoá L2, cosine và Euclidean cho cùng thứ hạng và cùng AUC trên verification pairs.
+- [x] **Chọn ngưỡng:** dùng FPR = 1 % trên `verification_pairs_val` làm operating point dataset; giải thích ngưỡng demo 0.50 của app khác vì kết quả webcam.
+- [x] **Fine-tune khẩu trang** (innovation #16 A): mask probability = 0.5, lr = `2×10^-5`, weight decay = 0, epoch = 5, P×K = 32×4, batch = 128.
+- [x] Điền dòng "Triplet v4 + mask" trong **Bảng 2**: lr = `2×10^-5`, epoch = `5`, P×K = `32×4`, batch = `128`, mask probability = `0.5`.
+- [x] References: Schroff et al. (2015), Hermans et al. (2017), Deng et al. (2019), He et al. (2016), Bazarevsky et al. (2019) đã có trong danh sách của [GROUP_REPORT.md](/C:/Users/hungt/Documents/GitHub/Testing-Facial-Recognition-with-Emotion-and-Liveness/docs/reports/GROUP_REPORT.md).
 
 ### 4.1 Face Verification — Hùng (280 từ + Bảng 3 + Hình 3)
 - [x] **EER của Triplet v4 + mask:** `0.09574` (Bảng 3 làm tròn `0.096`), ngưỡng tại EER `0.16652`; nguồn `results/tables/TV1/recognition_auc.csv`.
 - [x] **Hình 3:** file `roc_recognition.png` trong repo đã được thay bằng bản mới khớp Word: legend Triplet (AUC = 0.963), không còn là Triplet v3.
-- [ ] **Giải thích vì sao Triplet thắng và ArcFace thua ở đây.** Không chỉ nói "Triplet tốt hơn", phải nêu nguyên nhân (ví dụ: ArcFace với m = 0.5 trên ảnh 64×64 có hội tụ đủ không, AUC trên dev là 0.983 nhưng trên val chỉ 0.934 thì nói lên điều gì).
-- [ ] Dòng `euclidean_raw` (vector chưa chuẩn hoá): ArcFace giảm từ 0.934 cosine xuống 0.678 raw (−0.256); v4 + mask giảm từ 0.963 cosine xuống 0.881 raw (−0.082). Giải thích đó là do khoảng cách Euclidean nhạy metric scale và chỉ cosine trên vector đã chuẩn hoá mới dùng cho ranking/app.
+- [x] **Giải thích so sánh Triplet và ArcFace:** Triplet v4 đạt AUC `0.9648`, trong khi ArcFace v1 đạt `0.9336`; Triplet v4 + mask giữ `0.9630`. Cần trình bày kết quả cùng điều kiện dữ liệu và không khẳng định nguyên nhân hội tụ nếu chưa có bằng chứng; nêu batch-hard metric learning phù hợp ranking hơn ArcFace trong thiết lập 64×64 này nếu phù hợp với phần train.
+- [x] Dòng `euclidean_raw` (vector chưa chuẩn hoá): ArcFace giảm từ 0.934 cosine xuống 0.678 raw (−0.256); v4 + mask giảm từ 0.963 cosine xuống 0.881 raw (−0.082). Giải thích khoảng cách Euclidean nhạy vào scale của vector chưa chuẩn hoá; ranking/app dùng cosine trên embedding đã chuẩn hoá L2.
 - [x] **Khẩu trang:** v4 + mask giữ AUC 0.963 trên mặt thường (baseline 0.9648, giảm 0.0018). Một ảnh đeo khẩu trang tăng từ 0.8866 lên 0.9374 (+0.0508); cả hai ảnh tăng từ 0.8717 lên 0.9209 (+0.0492). Nguồn: `results/tables/TV1/masked_auc.csv`.
 - [x] **Test webcam (#22):** 40 lượt / 2 thành viên; tại ngưỡng demo 0.50: nhận đúng 57.5%, nhận nhầm người 32.5%, từ chối 10%, leave-one-out unknown được nhận 85%. Đây chỉ là proxy với 2 người, không phải thử nghiệm người lạ thực tế; ngưỡng 0.50 chưa được xác nhận an toàn cho production. Tại 0.80, sai người/unknown đều 0% nhưng chỉ nhận đúng 10%.
 
