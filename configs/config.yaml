@@ -21,7 +21,10 @@ recognition: # Member 1 - embedding, face database, matching
                       # the 64x64 detector crop is resized to this inside inference
   weights: weights/recognition/triplet_v4_mask_best.pth   # AUC 0.9630, TPR@FPR1% 0.6000 (masked fine-tune of triplet_v4, issue #16 A)
   metric: cosine      # cosine | euclidean
-  threshold: 0.50 # Provisional demo threshold: 40 webcam attempts showed 32.5% wrong-person matches; not production-validated.
+  threshold: 0.50 # FINAL for the deployed app (#22). Dataset operating point is 0.335 (FPR=1% on
+    # verification_pairs_val, thr_fpr1 0.33507), but on the webcam different people score ~0.52 mean against
+    # each other, so at 0.335 every newcomer was shown as a registered person (lowered from a first webcam value of 0.60).
+    # Dataset TPR/FPR at 0.50: results/tables/TV1/recognition_operating_points.csv (evaluate.py --at-threshold)
   adaptive_template: false # #16 B: true = update the template after a confident REAL login (score >= threshold + 0.1)
   top_k: 2            # person score = mean of their 2 best registration samples (1 = nearest sample)
   min_margin: 0.05    # best person must beat the 2nd-best person by this much, else Unknown
@@ -60,8 +63,9 @@ app: # Member 4 - pipeline integration + GUI
   registration_samples: 8 # number of captures taken when registering a new person
   registration_min_det_score: 0.8 # keep a registration photo only if the detector score is >= this
   registration_min_sharpness: 80 # ... and the Laplacian variance of the face crop is > this (lower = blurry)
-  registration_capture_seconds: 3 # spread the photos over this many seconds (small head turns)
-  registration_timeout_seconds: 20 # give up if not enough good photos arrive within this time
+  registration_countdown_seconds: 2 # time to get in position before collecting photos
+  registration_interval_seconds: 2 # minimum time between accepted photos
+  registration_timeout_seconds: 30 # includes countdown and time to retry poor frames
   unknown_banner_seconds: 2 # show the "Unknown person" banner after an unmatched REAL face stays this long
   # Security alerts (Kien's innovation, #53; app/alerts.py)
   unknown_alert_seconds: 3 # an unmatched REAL face this long becomes a visitor (clustered by embedding) -> alert

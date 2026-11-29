@@ -125,7 +125,9 @@ def test_main_window_saves_a_new_registration(db):
     from PyQt5.QtWidgets import QApplication
 
     from smartattend.app.main_window import MainWindow
+    from smartattend.app.pipeline import FaceResult
     from smartattend.common.config import load_config
+    from smartattend.common.interfaces import FACE_SIZE, LivenessResult
 
     app = QApplication.instance() or QApplication([])  # noqa: F841
 
@@ -137,13 +139,20 @@ def test_main_window_saves_a_new_registration(db):
             return []
 
     store = GalleryStore(db, TAG)
-    window = MainWindow(load_config(), FakePipeline(InMemoryGallery(), store))
+    cfg = load_config()
+    cfg["app"].update(registration_countdown_seconds=0, registration_interval_seconds=0)
+    window = MainWindow(cfg, FakePipeline(InMemoryGallery(), store))
     window.buttons["Register"].click()
     dialog = window.register_dialog
     dialog.name_edit.setText("Jane Doe")
     dialog.id_edit.setText("EMP009")
     dialog.start_button.click()
-    window.video_thread.registration_done.emit(embeddings(9))
+    crop = np.random.default_rng(9).integers(0, 256, (FACE_SIZE, FACE_SIZE, 3), dtype=np.uint8)
+    for embedding in embeddings(9):
+        window.video_thread._feed_registration([
+            FaceResult((0, 0, FACE_SIZE, FACE_SIZE), 0.95, LivenessResult(True, 0.95),
+                       face=crop, embedding=embedding),
+        ])
 
     assert "EMP009" in window.gallery
     assert [code for code, _, _ in store.face_db.samples()] == ["EMP009"]

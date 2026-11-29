@@ -33,7 +33,7 @@ from smartattend.common.config import DEFAULT_CONFIG
 from .dialogs import RegisterDialog, SettingsDialog
 from .overlay import BADGE_STYLES, EMOTION_ICON_SIZE, draw_faces, load_emotion_icons, match_text, separator
 from .pipeline import FaceResult
-from .registration import DwellTimer, RegistrationSettings
+from .registration import DwellTimer, RegistrationCapture, RegistrationSettings
 from .video_thread import ProcessFn, VideoThread
 
 logger = logging.getLogger(__name__)
@@ -57,6 +57,7 @@ class MainWindow(QMainWindow):
         self.clock: Callable[[], float] = time.monotonic  # replaced in tests
         self._unknown_timer = DwellTimer(float(cfg["app"]["unknown_banner_seconds"]))
         self.register_dialog: RegisterDialog | None = None
+        self._registration_capture: RegistrationCapture | None = None
         self.emotion_icons = load_emotion_icons()
         app_cfg = cfg["app"]
         self.alert_display_ms = int(float(app_cfg.get("alert_display_seconds", 8)) * 1000)
@@ -294,35 +295,47 @@ class MainWindow(QMainWindow):
             self.register_dialog.raise_()
             return
         dialog = RegisterDialog(self.registration.samples, lambda code: code in self.gallery, parent=self)
-        dialog.capture_requested.connect(lambda _code, _name: self.video_thread.start_registration(self.registration))
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.capture_requested.connect(self._start_registration)
         dialog.capture_cancelled.connect(self.video_thread.cancel_registration)
         dialog.finished.connect(self._on_register_dialog_closed)
         self.register_dialog = dialog
         self.banner.hide()
         dialog.open()  # window-modal but non-blocking: the video keeps running behind it
 
+    def _start_registration(self, _code: str, _name: str) -> None:
+        self._registration_capture = self.video_thread.start_registration(self.registration)
+
     def _on_register_dialog_closed(self, _result: int) -> None:
         self.video_thread.cancel_registration()
+        self._registration_capture = None
         self.register_dialog = None
         self._unknown_timer.reset()
 
-    def _on_registration_progress(self, accepted: int, needed: int, hint: str) -> None:
-        if self.register_dialog is not None:
+    def _on_registration_progress(self, capture: RegistrationCapture, accepted: int, needed: int, hint: str) -> None:
+        if capture is self._registration_capture and self.register_dialog is not None:
             self.register_dialog.set_progress(accepted, needed, hint)
 
-    def _on_registration_failed(self, message: str) -> None:
-        if self.register_dialog is not None:
+    def _on_registration_failed(self, capture: RegistrationCapture, message: str) -> None:
+        if capture is self._registration_capture and self.register_dialog is not None:
+            self._registration_capture = None
             self.register_dialog.capture_failed(message)
 
-    def _on_registration_done(self, embeddings: list) -> None:
+    def _on_registration_done(self, capture: RegistrationCapture) -> None:
         dialog = self.register_dialog
-        if dialog is None:  # dialog closed while the last sample was in flight
+        if dialog is None or capture is not self._registration_capture:
             return
+        self._registration_capture = None
+        embeddings = [sample.embedding for sample in capture.samples]
+        dialog.show_photos([sample.photo_rgb for sample in capture.samples])
         dialog.set_progress(len(embeddings), self.registration.samples, "Checking for duplicates...")
         duplicate = self.gallery.find_duplicate(embeddings)
         if duplicate is not None:
             label = f"{self.gallery.name_of(duplicate)} ({duplicate})"
-            if not self.confirm_duplicate(label):
+            confirmed = self.confirm_duplicate(label)
+            if self.register_dialog is not dialog:
+                return
+            if not confirmed:
                 dialog.capture_failed(f"Not registered: possibly already registered as {label}.")
                 return
         # The ID cannot be taken here: the dialog checked it and locks the form while capturing
@@ -335,11 +348,11 @@ class MainWindow(QMainWindow):
                 logger.exception("Could not save the registration of %s", dialog.employee_id)
                 message += f" - NOT saved for next time ({type(exc).__name__}: {exc})"
         self.statusBar().showMessage(message, 8000)
-        dialog.accept()
+        dialog.registration_saved(message)
 
     def confirm_duplicate(self, label: str) -> bool:
         """Ask whether to register anyway when the face already matches someone (patched in tests)."""
-        answer = QMessageBox.question(self, "Possible duplicate",
+        answer = QMessageBox.question(self.register_dialog or self, "Possible duplicate",
                                       f"This face is possibly already registered as {label}.\nRegister anyway?",
                                       QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         return answer == QMessageBox.Yes
@@ -379,5 +392,7 @@ class MainWindow(QMainWindow):
         dialog.exec_()
 
     def closeEvent(self, event) -> None:
+        if self.register_dialog is not None:
+            self.register_dialog.reject()
         self.video_thread.stop()
         super().closeEvent(event)

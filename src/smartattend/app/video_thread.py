@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
+from threading import Lock
 from typing import Callable
 
 import cv2
@@ -50,24 +51,28 @@ class VideoThread(QThread):
 
     frame_ready = pyqtSignal(QImage, list, float)  # frame, results, fps
     error = pyqtSignal(str)
-    registration_progress = pyqtSignal(int, int, str)  # accepted, needed, hint
-    registration_done = pyqtSignal(list)  # list of embeddings, one per accepted sample
-    registration_failed = pyqtSignal(str)
+    registration_progress = pyqtSignal(object, int, int, str)  # capture, accepted, needed, hint
+    registration_done = pyqtSignal(object)  # completed RegistrationCapture
+    registration_failed = pyqtSignal(object, str)  # capture, message
 
     def __init__(self, camera_index: int = 0, process_frame: ProcessFn | None = None, parent=None):
         super().__init__(parent)
         self.camera_index = camera_index
         self.process_frame = process_frame
         self._running = False
-        # Set from the GUI thread, read once per frame in run(); a plain attribute swap is atomic
+        self._capture_lock = Lock()
         self._capture: RegistrationCapture | None = None
 
-    def start_registration(self, settings: RegistrationSettings) -> None:
+    def start_registration(self, settings: RegistrationSettings) -> RegistrationCapture:
         """Begin collecting registration samples from the next frames (called from the GUI thread)."""
-        self._capture = RegistrationCapture(settings)
+        capture = RegistrationCapture(settings)
+        with self._capture_lock:
+            self._capture = capture
+        return capture
 
     def cancel_registration(self) -> None:
-        self._capture = None
+        with self._capture_lock:
+            self._capture = None
 
     def _feed_registration(self, results: list) -> None:
         capture = self._capture
@@ -75,17 +80,22 @@ class VideoThread(QThread):
             return
         hint = capture.offer(results)
         needed = capture.settings.samples
-        if capture.done:
-            self._capture = None
-            self.registration_done.emit(list(capture.embeddings))
-        elif capture.timed_out:
-            self._capture = None
+        done, timed_out = capture.done, capture.timed_out
+        with self._capture_lock:
+            if self._capture is not capture:
+                return
+            if done or timed_out:
+                self._capture = None
+        if done:
+            self.registration_done.emit(capture)
+        elif timed_out:
             self.registration_failed.emit(
-                f"Only {len(capture.embeddings)}/{needed} good photos in {capture.settings.timeout_seconds:.0f} s. "
+                capture,
+                f"Only {len(capture.samples)}/{needed} good photos in {capture.settings.timeout_seconds:.0f} s. "
                 "Improve the lighting, hold still and try again."
             )
         else:
-            self.registration_progress.emit(len(capture.embeddings), needed, hint)
+            self.registration_progress.emit(capture, len(capture.samples), needed, hint)
 
     def _open_camera(self):
         cap = cv2.VideoCapture(self.camera_index)

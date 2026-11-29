@@ -2,7 +2,7 @@ import csv
 
 import numpy as np
 
-from smartattend.recognition.evaluate import make_operating_point_rows, save_operating_points
+from smartattend.recognition.evaluate import make_operating_point_rows, save_operating_points, verification_metrics
 
 
 def test_operating_points_count_scores_equal_to_threshold_as_accepted():
@@ -58,3 +58,23 @@ def test_save_operating_points_writes_csv_header_and_rows(tmp_path):
             "fpr": "0.0",
         }
     ]
+
+
+def test_rates_agree_with_the_roc_operating_point():
+    rng = np.random.default_rng(0)
+    labels = np.repeat([1, 0], 2000)
+    scores = np.r_[rng.normal(0.6, 0.15, 2000), rng.normal(0.1, 0.15, 2000)]
+    stats, (fpr, tpr) = verification_metrics(labels, scores)
+    row, = make_operating_point_rows("triplet_v4_mask", "pairs.txt", labels, scores, [stats["thr_fpr1"]])
+
+    roc_index = int(np.searchsorted(fpr, 0.01))
+    np.testing.assert_allclose([row["fpr"], row["tpr"]], [fpr[roc_index], tpr[roc_index]])
+
+
+def test_a_stricter_threshold_never_accepts_more_pairs():
+    labels = np.array([1, 1, 0, 0])
+    scores = np.array([0.6, 0.4, 0.45, 0.1])
+    low, high = make_operating_point_rows("triplet_v4_mask", "pairs.txt", labels, scores, [0.335, 0.50])
+
+    assert high["tpr"] <= low["tpr"]
+    assert high["fpr"] <= low["fpr"]

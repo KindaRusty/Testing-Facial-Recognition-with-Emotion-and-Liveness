@@ -173,8 +173,8 @@ Mỗi ca kiểm thử được đánh giá theo một trong ba trạng thái:
   3. Đánh giá độ chuyển đổi giữa các cảm xúc.
 - **Kết quả mong đợi:**
   - Icon cảm xúc hiển thị đúng file PNG tương ứng trong `src/smartattend/app/assets/emotions/` (`happy.png`, `surprise.png`, v.v.).
-  - Nhờ thuật toán EMA smoothing (p_t = 0.7 * p_{t-1} + 0.3 * p_new), biểu tượng chuyển đổi mềm mại giữa các trạng thái biểu cảm, **không bị nhấp nháy liên tục (jittering)** giữa các frame kề nhau.
-  - Tần suất đổi nhãn trung bình < 0.5 lần/giây khi giữ nguyên một nét mặt.
+  - App làm mượt xác suất từng lớp trên mỗi track bằng EMA với α = 0,50: `p_t = 0.5 * p_{t-1} + 0.5 * p_new`.
+  - Mục tiêu thử webcam: trung bình < 0,5 lần đổi nhãn/giây khi giữ nguyên một nét mặt. Chưa có log đo chỉ số này.
 
 ---
 
@@ -239,13 +239,14 @@ Biên bản nghiệm thu thực nghiệm tự động trên laptop demo với đ
 | **TC03** | **ĐẠT (PASSED)** | Người lạ hiển thị `Unknown` / không nhận diện; đăng ký `EMP002` (Bui Tien Hung) nhận diện match 1.000 | Trương Nam Hùng, Nguyễn Thành Kiên | [x] |
 | **TC04** | **ĐẠT (PASSED)** | Tấn công in ảnh phẳng bị chặn tại cổng liveness (score 0.313, `is_real=False`) | Nguyễn Hữu Hiếu | [x] |
 | **TC05** | **ĐẠT (PASSED)** | Tấn công phát lại qua màn hình điện thoại bị chặn (score 0.028, `is_real=False`) | Nguyễn Hữu Hiếu | [x] |
-| **TC06** | **ĐẠT (PASSED)** | Dự đoán cảm xúc ResNet18 mượt qua bộ lọc EMA α=0.50; Neutral gate chuyển về neutral khi không chắc chắn | Bùi Tiến Hưng | [x] |
+| **TC06** | **Đạt phần tự động; chưa đo độ ổn định trên webcam** | Script nhận được nhãn cảm xúc hợp lệ và kiểm tra neutral gate trả về neutral cho đầu vào thử. Script gọi EMA với α = 0,50; điều kiện đạt không kiểm tra đầu ra EMA hay tần suất đổi nhãn. | Bùi Tiến Hưng | [x] phần tự động |
 | **TC07** | **ĐẠT (PASSED)** | Ảnh mờ/thiếu sáng có phương sai Laplacian 5.9 <= 40.0 -> lọc thành `Face unclear` an toàn | Trương Nam Hùng, Nguyễn Hữu Hiếu | [x] |
 | **TC08** | **ĐẠT (PASSED)** | IoU Tracker duy trì bền vững track_id của 2 khuôn mặt độc lập qua các frame liên tiếp | Nguyễn Thành Kiên | [x] |
 | **TC09** | **ĐẠT (PASSED)** | Chạy liên tục 10 phút (600s): FPS trung bình **36.7 FPS** (vượt chỉ tiêu >= 10 FPS), RAM ổn định ~436 MB, không rò rỉ bộ nhớ | Nguyễn Thành Kiên, Bùi Tiến Hưng | [x] |
 | **TC10.1** | **ĐẠT (PASSED)** | Masked embedding cosine similarity đạt 0.318 > 0.30 với mô hình Triplet v4 | Trương Nam Hùng | [x] |
-| **TC10.2** | **ĐẠT (PASSED)** | Mood Index tính toán chính xác (50.00) và sẵn sàng xuất biểu đồ Dashboard | Bùi Tiến Hưng | [x] |
-| **TC10.3** | **ĐẠT (PASSED)** | Giám sát an ninh SecurityMonitor kích hoạt và sẵn sàng xuất báo cáo | Nguyễn Thành Kiên | [x] |
+| **TC10.2** | **Chưa kiểm thử chức năng** | Script gán `ear_thresh = 0.21` rồi so với cùng hằng số. Cần thử chớp mắt hoặc quay đầu trước webcam và ghi kết quả nhận đúng, sai động tác và hết thời gian. | Nguyễn Hữu Hiếu | [ ] |
+| **TC10.3** | **ĐẠT (PASSED)** | Mood Index tính toán chính xác (50.00) và sẵn sàng xuất biểu đồ Dashboard | Bùi Tiến Hưng | [x] |
+| **TC10.4** | **ĐẠT (PASSED)** | Giám sát an ninh SecurityMonitor kích hoạt và sẵn sàng xuất báo cáo | Nguyễn Thành Kiên | [x] |
 
 ---
 

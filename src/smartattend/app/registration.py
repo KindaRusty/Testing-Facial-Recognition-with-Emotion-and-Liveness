@@ -1,13 +1,14 @@
 """Registration capture and the unknown-person banner timer (issue #47, TV4 plan section 4.4). No Qt.
 
 While a RegistrationCapture is active, VideoThread offers it every processed frame; good samples
-(liveness REAL, detector score, sharpness) are collected until `samples` embeddings are in hand.
+(liveness REAL, detector score, sharpness) are collected with the photo and its embedding.
 """
 
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from math import ceil
 from typing import TYPE_CHECKING, Any, Callable
 
 import cv2
@@ -31,18 +32,24 @@ class RegistrationSettings:
     samples: int = 8
     min_det_score: float = 0.8
     min_sharpness: float = 80.0  # variance of the Laplacian
-    capture_seconds: float = 3.0  # accepted samples are spread over this time
-    timeout_seconds: float = 20.0  # give up if not enough good samples arrive
+    interval_seconds: float = 2.0  # minimum time between accepted photos
+    timeout_seconds: float = 30.0  # includes the countdown
+    countdown_seconds: float = 2.0  # time to get in position before the first sample
 
     @classmethod
     def from_config(cls, cfg: dict[str, Any]) -> RegistrationSettings:
         app = cfg["app"]
+        samples = int(app["registration_samples"])
+        interval = app.get("registration_interval_seconds")
+        if interval is None:
+            interval = float(app["registration_capture_seconds"]) / max(samples, 1)
         return cls(
-            samples=int(app["registration_samples"]),
+            samples=samples,
             min_det_score=float(app["registration_min_det_score"]),
             min_sharpness=float(app["registration_min_sharpness"]),
-            capture_seconds=float(app["registration_capture_seconds"]),
+            interval_seconds=float(interval),
             timeout_seconds=float(app["registration_timeout_seconds"]),
+            countdown_seconds=float(app.get("registration_countdown_seconds", cls.countdown_seconds)),
         )
 
 
@@ -52,47 +59,56 @@ def check_registration_sample(face: FaceResult, min_det_score: float, min_sharpn
         return "Liveness check failed (SPOOF)"
     if face.det_score < min_det_score:
         return "Face the camera directly"
+    if face.face is None or face.embedding is None:
+        return "Face unclear - look at the camera"
     if laplacian_variance(face.face) <= min_sharpness:
         return "Too blurry - hold still"
     return None
 
 
-class RegistrationCapture:
-    """Collects embeddings of the largest face (the person registering stands closest).
+@dataclass(frozen=True)
+class RegistrationSample:
+    photo_rgb: np.ndarray
+    embedding: np.ndarray
 
-    Accepted samples are at least capture_seconds / samples apart, so they cover small
-    head turns instead of being 8 copies of the same frame.
-    """
+
+class RegistrationCapture:
+    """Collects spaced photos and embeddings of the largest face in the frame."""
 
     def __init__(self, settings: RegistrationSettings, clock: Callable[[], float] = time.monotonic):
         self.settings = settings
         self.clock = clock
-        self.embeddings: list[np.ndarray] = []
+        self.samples: list[RegistrationSample] = []
         self.started = clock()
         self._last_accept = -float("inf")
-        self._min_gap = settings.capture_seconds / max(settings.samples, 1)
 
     @property
     def done(self) -> bool:
-        return len(self.embeddings) >= self.settings.samples
+        return len(self.samples) >= self.settings.samples
 
     @property
     def timed_out(self) -> bool:
-        return not self.done and self.clock() - self.started > self.settings.timeout_seconds
+        return not self.done and self.clock() - self.started >= self.settings.timeout_seconds
 
     def offer(self, results: list[FaceResult]) -> str:
         """Consider one frame's results; return a hint describing what happened."""
         if self.done:
             return "Done"
+        now = self.clock()
+        elapsed = now - self.started
+        if elapsed >= self.settings.timeout_seconds:
+            return "Capture timed out"
+        remaining = self.settings.countdown_seconds - elapsed
+        if remaining > 0:
+            return f"Look at the camera - auto capture starts in {ceil(remaining)} s"
         if not results:
             return "No face - look at the camera"
         face = max(results, key=lambda r: r.box[2] * r.box[3])
         problem = check_registration_sample(face, self.settings.min_det_score, self.settings.min_sharpness)
         if problem is not None:
             return problem
-        now = self.clock()
-        if now - self._last_accept >= self._min_gap:
-            self.embeddings.append(face.embedding)
+        if now - self._last_accept >= self.settings.interval_seconds:
+            self.samples.append(RegistrationSample(face.face.copy(), face.embedding))
             self._last_accept = now
         return TURN_HEAD
 
