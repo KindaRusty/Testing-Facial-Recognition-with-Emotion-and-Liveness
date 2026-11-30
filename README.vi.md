@@ -11,7 +11,6 @@
 - [Cách hoạt động](#cách-hoạt-động)
 - [Mô hình và kết quả](#mô-hình-và-kết-quả)
 - [Bộ dữ liệu](#bộ-dữ-liệu)
-- [Huấn luyện và đánh giá mô hình](#huấn-luyện-và-đánh-giá-mô-hình)
 - [Kiểm thử](#kiểm-thử)
 - [Tài liệu](#tài-liệu)
 - [Câu hỏi thường gặp và xử lý lỗi](#câu-hỏi-thường-gặp-và-xử-lý-lỗi)
@@ -42,15 +41,18 @@ Cả ba mô hình đều do nhóm tự huấn luyện hoặc fine-tune. Nhận d
 
 ## Bắt đầu nhanh
 
-Bạn cần máy tính có webcam và Conda. Môi trường của dự án dùng Python 3.11. Các lệnh bên dưới cài PyTorch bản CPU trên Windows hoặc Linux. Nếu dùng macOS, GPU NVIDIA hoặc môi trường ảo Python, xem [hướng dẫn cài đặt](docs/01_SETUP_MOI_TRUONG.md).
+Bạn cần máy tính có webcam và Python 3.11. Các lệnh PowerShell bên dưới tạo và kích hoạt môi trường ảo riêng trên Windows, đồng thời cài PyTorch bản CPU. Nếu dùng Conda, macOS hoặc GPU NVIDIA, xem [hướng dẫn cài đặt](docs/01_SETUP_MOI_TRUONG.md).
 
 ### 1. Cài môi trường
 
-```bash
+Chạy các lệnh sau trong PowerShell từ thư mục muốn lưu dự án:
+
+```powershell
 git clone --branch dev https://github.com/KindaRusty/Testing-Facial-Recognition-with-Emotion-and-Liveness.git smartattend
 cd smartattend
-conda env create -f environment.yml
-conda activate smartattend
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 python -m pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -r requirements.txt
 python -m pip install -e .
@@ -58,21 +60,34 @@ python scripts/setup_folders.py
 python scripts/check_env.py
 ```
 
-Nếu đã tạo môi trường, bắt đầu từ `conda activate smartattend`. Hãy cài PyTorch trước các thư viện còn lại để chúng dùng đúng bản bạn đã chọn.
+Nếu PowerShell báo không cho phép chạy script, chạy `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` trong terminal đó rồi kích hoạt lại. Thay đổi này chỉ có hiệu lực trong phiên PowerShell hiện tại.
+
+Mỗi lần mở terminal mới, hãy kích hoạt môi trường trước khi chạy ứng dụng hoặc script:
+
+```powershell
+cd smartattend
+.\.venv\Scripts\Activate.ps1
+python -m smartattend.app.main
+```
+
+Hãy cài PyTorch trước các thư viện còn lại để chúng dùng đúng bản CPU đã chọn. Nếu muốn dùng Conda, thay bước tạo và kích hoạt `.venv` bằng `conda env create -f environment.yml` và `conda activate smartattend`, sau đó chạy các lệnh cài thư viện còn lại.
 
 ### 2. Thêm trọng số mô hình
 
-Các tệp trọng số quá lớn để đưa vào git. Tải chúng từ [thư mục trọng số SmartAttend trên Google Drive](https://drive.google.com/drive/folders/1ZRFYjl9_k5YEGNKOEMyds2jYhN2J3kz7?usp=sharing). Đặt từng tệp vào đường dẫn dưới đây, cũng là đường dẫn khai báo trong [`configs/config.yaml`](configs/config.yaml).
+Các tệp trọng số quá lớn để đưa vào git. Tải chúng từ [thư mục trọng số SmartAttend trên Google Drive](https://drive.google.com/drive/folders/1ZRFYjl9_k5YEGNKOEMyds2jYhN2J3kz7?usp=sharing). Đặt từng tệp vào đúng đường dẫn bên dưới. Script kiểm tra đọc các đường dẫn này từ [`configs/config.yaml`](configs/config.yaml), không nhận tham số chỉ định thư mục trọng số.
 
 | Mô hình | Đường dẫn |
 |---|---|
-| Nhận diện khuôn mặt | `weights/recognition/triplet_v4_mask_best.pth` |
+| Nhận diện khuôn mặt | `weights/recognition/triplet_v4_mask_best.pth` và `weights/recognition/triplet_v4_mask_best.json` |
 | Kiểm tra liveness | `weights/liveness/mobilenetv3_v2.pth` |
 | Phân loại biểu cảm | `weights/emotion/resnet18_best.pth` |
 
 Repo cũng có sẵn [tệp trọng số liveness](liveness/mobilenetv3_v2.pth) để bạn chép vào đường dẫn tương ứng. Xem [hướng dẫn về trọng số](weights/README.md) để biết quy tắc đặt tên và nhật ký huấn luyện của từng tệp.
 
-```bash
+Từ thư mục gốc repo, mở PowerShell, kích hoạt môi trường của dự án rồi chạy:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
 python scripts/check_models.py --strict
 python scripts/check_webcam.py
 ```
@@ -175,72 +190,6 @@ Bộ dữ liệu không nằm trong git vì dung lượng lớn và chứa khuô
 | FER-2013 (bảy biểu cảm) | Huấn luyện và đánh giá nhận diện biểu cảm | `data/raw/emotion_fer2013/` |
 
 Video của nhóm có khuôn mặt các thành viên, nên không được chia sẻ công khai.
-
-## Huấn luyện và đánh giá mô hình
-
-Phần này chỉ cần khi muốn tái tạo kết quả. Bản thân ứng dụng chỉ cần các tệp trọng số. Việc huấn luyện chạy trên GPU của Google Colab hoặc Kaggle, và các lệnh dưới đây khớp với những lần chạy tạo ra mô hình triển khai.
-
-### Nhận diện khuôn mặt
-
-Mô hình softmax khởi tạo từ trọng số ImageNet. Mô hình triplet và ArcFace khởi tạo từ checkpoint softmax, còn mô hình triển khai fine-tune Triplet v4 với khẩu trang giả lập.
-
-```bash
-# Mô hình cơ sở softmax (phân loại)
-python -m smartattend.recognition.train --loss softmax --run-name softmax --epochs 25 \
-    --batch-size 256 --input-size 64 --remove-maxpool
-
-# Tạo cặp phát triển từ val_data để chọn epoch tốt nhất
-python scripts/make_dev_pairs.py
-
-# Triplet loss batch-hard (Triplet v4)
-python -m smartattend.recognition.train --loss triplet --run-name triplet_v4 --epochs 10 \
-    --p 32 --k 4 --lr 5e-5 --margin 0.2 --weight-decay 0 --input-size 64 --remove-maxpool \
-    --no-pretrained --init-weights weights/recognition/softmax_best.pth \
-    --dev-pairs data/processed/dev_pairs_val.txt
-
-# ArcFace (scale 30, margin 0.5, tăng dần margin trong 3 epoch đầu)
-python -m smartattend.recognition.train --loss arcface --run-name arcface_v1 --epochs 15 \
-    --batch-size 256 --lr 0.02 --label-smoothing 0 --arc-scale 30 --arc-margin 0.5 \
-    --arc-warmup-epochs 3 --input-size 64 --remove-maxpool --no-pretrained \
-    --init-weights weights/recognition/softmax_best.pth --dev-pairs data/processed/dev_pairs_val.txt
-
-# Mô hình triển khai: fine-tune Triplet v4 với khẩu trang giả lập
-python -m smartattend.recognition.train --loss triplet --run-name triplet_v4_mask --epochs 5 \
-    --p 32 --k 4 --lr 2e-5 --margin 0.2 --weight-decay 0 --mask-prob 0.5 --input-size 64 \
-    --remove-maxpool --no-pretrained --init-weights weights/recognition/triplet_v4_best.pth \
-    --dev-pairs data/processed/dev_pairs_val.txt
-
-# ROC, AUC, EER và TPR tại FPR = 1% trên các cặp có nhãn
-python -m smartattend.recognition.evaluate --weights weights/recognition/triplet_v4_mask_best.pth \
-    --at-threshold 0.335 0.50
-```
-
-### Kiểm tra liveness
-
-```bash
-# Cắt khuôn mặt từ video của nhóm (mỗi khung hình thứ năm)
-python liveness/extract_frames.py --raw data/raw --out data/processed/spoof --every 5
-
-# Mô hình v2: 16.000 ảnh mỗi epoch, 60% CelebA-Spoof và 40% dữ liệu của nhóm
-python -m liveness.train \
-    --train-dirs data/processed/spoof_celeba/train data/processed/spoof_split/train \
-    --train-share 0.6 0.4 --epoch-size 16000 \
-    --val-dirs data/processed/spoof_celeba/val data/processed/spoof_split/val \
-    --epochs 12 --note "v2 celeba+self, crop aug"
-
-# APCER, BPCER, ACER và AUC theo từng người, có và không có viền điện thoại
-python -m liveness.evaluate weights/liveness/mobilenetv3_v2.pth --held-out NTK
-```
-
-### Nhận diện biểu cảm
-
-```bash
-python -m smartattend.emotion.train --model mini_xception
-python -m smartattend.emotion.train --model resnet18
-python -m smartattend.emotion.evaluate --model resnet18 --weights weights/emotion/resnet18_best.pth
-```
-
-Mặc định, mini-Xception huấn luyện 60 epoch và ResNet-18 huấn luyện 30 epoch. Các notebook trong [`notebooks/`](notebooks/) chứa toàn bộ quá trình huấn luyện kèm kết quả.
 
 ## Kiểm thử
 

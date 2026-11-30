@@ -11,7 +11,6 @@
 - [How it works](#how-it-works)
 - [Models and results](#models-and-results)
 - [Datasets](#datasets)
-- [Train and evaluate the models](#train-and-evaluate-the-models)
 - [Testing](#testing)
 - [Documentation](#documentation)
 - [FAQ and troubleshooting](#faq-and-troubleshooting)
@@ -42,15 +41,18 @@ All three models were trained or fine-tuned by the team. Face verification uses 
 
 ## Quick start
 
-Use a computer with a webcam and Conda. The project environment uses Python 3.11. The commands below use the CPU build of PyTorch on Windows or Linux. For macOS, NVIDIA GPUs, or a Python virtual environment, see the [setup guide](docs/01_SETUP_MOI_TRUONG.md).
+Use a computer with a webcam and Python 3.11. The PowerShell commands below create and activate a local virtual environment on Windows and use the CPU build of PyTorch. For Conda, macOS, or an NVIDIA GPU, see the [setup guide](docs/01_SETUP_MOI_TRUONG.md).
 
 ### 1. Set up the environment
 
-```bash
+Run these commands in PowerShell from the folder where you want the project:
+
+```powershell
 git clone --branch dev https://github.com/KindaRusty/Testing-Facial-Recognition-with-Emotion-and-Liveness.git smartattend
 cd smartattend
-conda env create -f environment.yml
-conda activate smartattend
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 python -m pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -r requirements.txt
 python -m pip install -e .
@@ -58,21 +60,34 @@ python scripts/setup_folders.py
 python scripts/check_env.py
 ```
 
-If the environment already exists, start with `conda activate smartattend`. Install PyTorch before the other dependencies so they use the build you selected.
+If PowerShell says script execution is disabled, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in that terminal, then activate again. This only changes the policy for the current PowerShell session.
+
+Whenever you open a new terminal, activate the environment again before running the app or scripts:
+
+```powershell
+cd smartattend
+.\.venv\Scripts\Activate.ps1
+python -m smartattend.app.main
+```
+
+Install PyTorch before the other dependencies so they use the CPU build you selected. If you prefer Conda, use `conda env create -f environment.yml` and `conda activate smartattend` instead of creating and activating `.venv`; then run the same installation commands.
 
 ### 2. Add the model weights
 
-The trained checkpoints are too large for git. Download them from the [SmartAttend weights folder on Google Drive](https://drive.google.com/drive/folders/1ZRFYjl9_k5YEGNKOEMyds2jYhN2J3kz7?usp=sharing). Place each file at the path below, which is the path set in [`configs/config.yaml`](configs/config.yaml).
+The trained checkpoints are too large for git. Download them from the [SmartAttend weights folder on Google Drive](https://drive.google.com/drive/folders/1ZRFYjl9_k5YEGNKOEMyds2jYhN2J3kz7?usp=sharing). Place each file at the path below. The checker reads these paths from [`configs/config.yaml`](configs/config.yaml); it does not take a weights-folder argument.
 
 | Model | Path |
 |---|---|
-| Face recognition | `weights/recognition/triplet_v4_mask_best.pth` |
+| Face recognition | `weights/recognition/triplet_v4_mask_best.pth` and `weights/recognition/triplet_v4_mask_best.json` |
 | Liveness | `weights/liveness/mobilenetv3_v2.pth` |
 | Facial expression | `weights/emotion/resnet18_best.pth` |
 
 The repository also contains a [copy of the liveness checkpoint](liveness/mobilenetv3_v2.pth), which you can copy to the liveness path. See the [weights guide](weights/README.md) for naming rules and the training log of each file.
 
-```bash
+From the repository root in PowerShell, activate this project's environment and run:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
 python scripts/check_models.py --strict
 python scripts/check_webcam.py
 ```
@@ -175,72 +190,6 @@ The datasets are not in git, because they are large and contain real faces. Run 
 | FER-2013 (seven expressions) | Training and evaluating expression recognition | `data/raw/emotion_fer2013/` |
 
 The team recordings show the team members' faces, so they are not shared publicly.
-
-## Train and evaluate the models
-
-You only need this section to reproduce the results. The app itself needs only the checkpoints. Training was run on Google Colab or Kaggle GPUs, and the commands below match the runs that produced the deployed models.
-
-### Face verification
-
-The softmax model starts from ImageNet weights. The triplet and ArcFace models start from the softmax checkpoint, and the deployed model fine-tunes Triplet v4 with synthetic masks.
-
-```bash
-# Softmax (classification) baseline
-python -m smartattend.recognition.train --loss softmax --run-name softmax --epochs 25 \
-    --batch-size 256 --input-size 64 --remove-maxpool
-
-# Development pairs from val_data, used to choose the best epoch
-python scripts/make_dev_pairs.py
-
-# Batch-hard triplet loss (Triplet v4)
-python -m smartattend.recognition.train --loss triplet --run-name triplet_v4 --epochs 10 \
-    --p 32 --k 4 --lr 5e-5 --margin 0.2 --weight-decay 0 --input-size 64 --remove-maxpool \
-    --no-pretrained --init-weights weights/recognition/softmax_best.pth \
-    --dev-pairs data/processed/dev_pairs_val.txt
-
-# ArcFace (scale 30, margin 0.5, margin warm-up over 3 epochs)
-python -m smartattend.recognition.train --loss arcface --run-name arcface_v1 --epochs 15 \
-    --batch-size 256 --lr 0.02 --label-smoothing 0 --arc-scale 30 --arc-margin 0.5 \
-    --arc-warmup-epochs 3 --input-size 64 --remove-maxpool --no-pretrained \
-    --init-weights weights/recognition/softmax_best.pth --dev-pairs data/processed/dev_pairs_val.txt
-
-# Deployed model: Triplet v4 fine-tuned with synthetic masks
-python -m smartattend.recognition.train --loss triplet --run-name triplet_v4_mask --epochs 5 \
-    --p 32 --k 4 --lr 2e-5 --margin 0.2 --weight-decay 0 --mask-prob 0.5 --input-size 64 \
-    --remove-maxpool --no-pretrained --init-weights weights/recognition/triplet_v4_best.pth \
-    --dev-pairs data/processed/dev_pairs_val.txt
-
-# ROC, AUC, EER and TPR at FPR = 1% on the labelled pairs
-python -m smartattend.recognition.evaluate --weights weights/recognition/triplet_v4_mask_best.pth \
-    --at-threshold 0.335 0.50
-```
-
-### Liveness detection
-
-```bash
-# Face crops from the team videos (every fifth frame)
-python liveness/extract_frames.py --raw data/raw --out data/processed/spoof --every 5
-
-# v2 model: 16,000 images per epoch, 60% CelebA-Spoof and 40% team data
-python -m liveness.train \
-    --train-dirs data/processed/spoof_celeba/train data/processed/spoof_split/train \
-    --train-share 0.6 0.4 --epoch-size 16000 \
-    --val-dirs data/processed/spoof_celeba/val data/processed/spoof_split/val \
-    --epochs 12 --note "v2 celeba+self, crop aug"
-
-# APCER, BPCER, ACER and AUC per person, with and without the bezel
-python -m liveness.evaluate weights/liveness/mobilenetv3_v2.pth --held-out NTK
-```
-
-### Expression recognition
-
-```bash
-python -m smartattend.emotion.train --model mini_xception
-python -m smartattend.emotion.train --model resnet18
-python -m smartattend.emotion.evaluate --model resnet18 --weights weights/emotion/resnet18_best.pth
-```
-
-The emotion scripts use 60 epochs for mini-Xception and 30 for ResNet-18 by default. The notebooks in [`notebooks/`](notebooks/) contain the full training runs with their outputs.
 
 ## Testing
 
