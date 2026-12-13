@@ -24,10 +24,17 @@ weights/**
 *.pt
 *.ckpt
 *.onnx
+# Board models are made from the weights by uno_q/tools/export_models.py
+uno_q/face-attend/python/models/*.ncnn.*
+!uno_q/face-attend/python/models/detector.onnx
 
 # ---- App runtime data (database, unknown-face snapshots) ----
 app_data/**
 !app_data/README.md
+# Registered faces and the private HTTPS key, if the board app's folder is copied back
+uno_q/face-attend/data/
+uno_q/face-attend/certs/
+uno_q/face-attend/.cache/
 *.db
 *.sqlite
 

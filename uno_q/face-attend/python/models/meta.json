@@ -1,0 +1,63 @@
+{
+  "face": {
+    "size": 112,
+    "margin": 0.6,
+    "min_confidence": 0.6
+  },
+  "recognition": {
+    "size": 64,
+    "margin": 0.05,
+    "top_k": 2
+  },
+  "liveness": {
+    "size": 112,
+    "live_index": 0,
+    "threshold": 0.5,
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "smooth": 10
+  },
+  "registration": {
+    "samples": 8,
+    "min_det_score": 0.8,
+    "min_sharpness": 80
+  },
+  "emotion_resnet18": {
+    "size": 96,
+    "crop": 0.56,
+    "labels": [
+      "angry",
+      "disgust",
+      "fear",
+      "happy",
+      "sad",
+      "surprise",
+      "neutral"
+    ],
+    "alpha": 0.5,
+    "neutral_gate": 0.12
+  },
+  "emotion_mini_xception": {
+    "size": 48,
+    "crop": 0.56,
+    "labels": [
+      "angry",
+      "disgust",
+      "fear",
+      "happy",
+      "sad",
+      "surprise",
+      "neutral"
+    ],
+    "alpha": 0.5,
+    "neutral_gate": 0.12
+  }
+}

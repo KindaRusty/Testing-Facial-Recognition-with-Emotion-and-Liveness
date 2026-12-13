@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Face Attend phone camera</title>
+<style>
+  body { margin: 0; padding: 16px; font: 16px system-ui, sans-serif; background: #10181b; color: #e8eeee; }
+  main { max-width: 640px; margin: auto; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  /* Shows the part of the 640x480 picture that has video: a phone held upright leaves black bars */
+  #view { position: relative; overflow: hidden; width: min(100%, 49vh); aspect-ratio: 3 / 4; margin: auto; background: #000; border-radius: 8px; }
+  #view canvas { position: absolute; top: 0; left: 0; }
+  #status, #message { min-height: 24px; margin: 12px 0; }
+  #buttons { display: flex; gap: 8px; }
+  button { flex: 1; font: inherit; padding: 14px 12px; border-radius: 6px; border: 1px solid #4a5a60; background: #1b272b; color: inherit; }
+  #start { background: #1f6f43; border-color: #2f9a60; }
+  a { color: #7cc7ff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Phone camera</h1>
+  <div id="view"><canvas id="photo" width="640" height="480"></canvas><canvas id="boxes" width="640" height="480"></canvas></div>
+  <div id="status" role="status">Press Start and allow the camera. The video goes to the board only.</div>
+  <div id="buttons"><button id="start">Start</button><button id="switch">Back camera</button></div>
+  <div id="message"></div>
+</main>
+<video id="video" playsinline muted style="position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none"></video>
+<script>
+const $ = id => document.getElementById(id);
+const video = $("video"), photo = $("photo").getContext("2d", { alpha: false }), boxes = $("boxes").getContext("2d");
+const sender = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16)).join("");
+const PARALLEL = 3;  // Photos on their way at once, so that a slow Wi-Fi reply does not hold up the next photo
+
+let facing = "user", mirrored = true;
+let wanted = false;  // The user pressed Start
+let session = 0;  // Goes up at every start and stop, so that old callbacks end
+let number = 0, sending = 0, encoding = false, pausedUntil = 0, shownResult = 0;
+let wakeLock = null;
+
+const say = text => { $("status").textContent = text; };
+
+function drawPhoto() {
+  const scale = Math.min(640 / video.videoWidth, 480 / video.videoHeight);
+  const w = Math.round(video.videoWidth * scale), h = Math.round(video.videoHeight * scale);
+  const x = (640 - w) / 2, y = (480 - h) / 2;
+  photo.setTransform(1, 0, 0, 1, 0, 0);
+  photo.fillStyle = "#000";
+  photo.fillRect(0, 0, 640, 480);
+  if (mirrored) photo.setTransform(-1, 0, 0, 1, 640, 0);
+  photo.drawImage(video, x, y, w, h);
+
+  const key = `${w} ${h}`;
+  if ($("view").dataset.size === key) return;
+  $("view").dataset.size = key;
+  $("view").style.aspectRatio = `${w} / ${h}`;
+  $("view").style.width = `min(100%, ${65 * w / h}vh)`;
+  for (const canvas of [$("photo"), $("boxes")]) {
+    canvas.style.width = `${640 / w * 100}%`;
+    canvas.style.height = `${480 / h * 100}%`;
+    canvas.style.left = `${-x / w * 100}%`;
+    canvas.style.top = `${-y / h * 100}%`;
+  }
+}
+
+function drawBoxes(faces) {
+  boxes.clearRect(0, 0, 640, 480);
+  boxes.font = "20px system-ui, sans-serif";
+  boxes.lineWidth = 3;
+  for (const face of faces) {
+    const [x, y, w, h] = face.box;
+    const text = !face.real ? `FAKE ${Math.round((1 - face.live) * 100)}%` : `${face.name || "Unknown"} · ${face.emotion || "…"}`;
+    boxes.strokeStyle = boxes.fillStyle = !face.real ? "#ff5a4f" : face.name ? "#4cd37b" : "#ffd24a";
+    boxes.strokeRect(x, y, w, h);
+    const top = Math.max(y - 28, 0);
+    boxes.fillRect(x - 1, top, boxes.measureText(text).width + 12, 28);
+    boxes.fillStyle = "#000";
+    boxes.fillText(text, x + 5, top + 21);
+  }
+}
+
+function pause(text) {
+  pausedUntil = performance.now() + 1000;
+  shownResult = 0;
+  boxes.clearRect(0, 0, 640, 480);
+  say(text);
+}
+
+async function send(current) {
+  const mine = ++number;
+  encoding = true;
+  const jpeg = await new Promise(done => $("photo").toBlob(done, "image/jpeg", 0.75));
+  encoding = false;
+  if (!jpeg || current !== session) return;
+  sending++;
+  const limit = new AbortController(), timer = setTimeout(() => limit.abort(), 5000);
+  try {
+    const reply = await fetch(`/camera/photo?sender=${sender}&number=${mine}`, { method: "POST", body: jpeg, signal: limit.signal });
+    const state = reply.status === 200 ? await reply.json() : null;
+    if (current !== session) return;
+    if (reply.status === 409) pause("Another camera is in use. Stop it first (Ctrl+C on the laptop).");
+    else if (!state) pause(`The board refused the video (${reply.status}). Trying again…`);
+    else if (!state.number || state.number >= shownResult) {
+      shownResult = state.number;
+      drawBoxes(state.faces);
+      say(`Video ${state.camera_fps} FPS · AI ${state.fps} FPS`);
+      $("message").textContent = state.message;
+    }
+  } catch (error) {
+    if (current === session) pause("No connection to the board. Trying again…");
+  } finally {
+    clearTimeout(timer);
+    sending--;
+  }
+}
+
+// A timer, because browsers slow down animation callbacks to save power
+function frameLoop(current, due) {
+  if (current !== session) return;
+  if (video.videoWidth) {
+    drawPhoto();
+    if (!encoding && sending < PARALLEL && performance.now() >= pausedUntil) send(current);
+  }
+  const next = Math.max(due + 1000 / 30, performance.now());
+  setTimeout(frameLoop, next - performance.now(), current, next);
+}
+
+function stop() {
+  session++;
+  video.srcObject?.getTracks().forEach(track => track.stop());
+  video.srcObject = null;
+  wakeLock?.release().catch(() => {});
+  wakeLock = null;
+  boxes.clearRect(0, 0, 640, 480);
+}
+
+async function start() {
+  stop();
+  const current = session;
+  say("Opening the camera…");
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30, max: 30 } } });
+    if (current !== session) return stream.getTracks().forEach(track => track.stop());
+    const track = stream.getVideoTracks()[0];
+    mirrored = (track.getSettings().facingMode || facing) === "user";
+    track.onended = () => { if (current === session) { setWanted(false); say("The camera stopped. Press Start again."); } };
+    video.srcObject = stream;
+    await video.play();
+  } catch (error) {
+    if (current !== session) return;
+    setWanted(false);
+    say(error.name === "NotAllowedError" ? "The browser blocked the camera. Allow it for this page in the browser settings, then press Start."
+      : `Cannot open the camera (${error.name}). Close other apps that use it, then press Start.`);
+    return;
+  }
+  if (current !== session) return;
+  shownResult = pausedUntil = 0;
+  say("Connecting to the board…");
+  frameLoop(current, performance.now());
+  const lock = await navigator.wakeLock?.request("screen").catch(() => null);
+  if (current === session) wakeLock = lock; else lock?.release().catch(() => {});
+}
+
+function setWanted(value) {
+  wanted = value;
+  $("start").textContent = wanted ? "Stop" : "Start";
+  if (wanted) start();
+  else { stop(); say("Stopped"); }
+}
+
+$("start").onclick = () => setWanted(!wanted);
+$("switch").onclick = () => {
+  facing = facing === "user" ? "environment" : "user";
+  $("switch").textContent = facing === "user" ? "Back camera" : "Front camera";
+  if (wanted) start();
+};
+document.onvisibilitychange = () => {
+  if (!wanted) return;
+  if (document.hidden) stop();
+  else start();
+};
+
+if (!navigator.mediaDevices) {  // Opened over plain HTTP
+  $("buttons").style.display = "none";
+  say("The camera needs the secure page: ");
+  fetch("/phone-url").then(reply => reply.json()).then(({ url }) => {
+    const link = document.createElement("a");
+    link.href = link.textContent = url;
+    $("status").append(link);
+  });
+}
+</script>
+</body>
+</html>

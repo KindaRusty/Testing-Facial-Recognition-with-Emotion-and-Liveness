@@ -226,6 +226,7 @@ The manual test cases, such as print and phone attacks in front of the webcam, a
 | [`src/smartattend/`](src/smartattend/) | Desktop app, detection, recognition, liveness inference, and expression classification |
 | [`liveness/`](liveness/) | Liveness data preparation, training, and evaluation tools |
 | [`scripts/`](scripts/) | Setup, camera and model checks, and evaluation utilities |
+| [`uno_q/`](uno_q/) | Board version of the models for the Arduino UNO Q, with a laptop or phone as the camera |
 | [`notebooks/`](notebooks/) | Training runs for recognition and expression models, with outputs |
 | [`configs/`](configs/) | The shared configuration file read by every module |
 | [`tests/`](tests/) | Unit and GUI tests |

@@ -226,6 +226,7 @@ Các ca kiểm thử thủ công, như giơ ảnh in hoặc điện thoại trư
 | [`src/smartattend/`](src/smartattend/) | Ứng dụng, phát hiện và nhận diện khuôn mặt, kiểm tra liveness và phân loại biểu cảm |
 | [`liveness/`](liveness/) | Công cụ chuẩn bị dữ liệu, huấn luyện và đánh giá mô hình liveness |
 | [`scripts/`](scripts/) | Công cụ cài đặt, kiểm tra camera, kiểm tra mô hình và đánh giá |
+| [`uno_q/`](uno_q/README.vi.md) | Bản chạy các mô hình trên Arduino UNO Q, dùng laptop hoặc điện thoại làm camera |
 | [`notebooks/`](notebooks/) | Quá trình huấn luyện mô hình nhận diện và biểu cảm, kèm kết quả |
 | [`configs/`](configs/) | Tệp cấu hình chung mà mọi mô-đun đều đọc |
 | [`tests/`](tests/) | Kiểm thử đơn vị và giao diện |

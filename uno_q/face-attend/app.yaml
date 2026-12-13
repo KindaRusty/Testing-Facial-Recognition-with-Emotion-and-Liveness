@@ -1,0 +1,9 @@
+name: Face Attend
+description: Face recognition, liveness and emotion on the board, with video streamed from a laptop or phone camera
+
+ports:
+  - 8080
+  - 7443
+
+bricks:
+  - arduino:web_ui

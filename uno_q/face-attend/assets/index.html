@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Face Attend</title>
+<style>
+  body { margin: 0; padding: 16px; font: 16px system-ui, sans-serif; background: #10181b; color: #e8eeee; }
+  main { max-width: 720px; margin: auto; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  canvas, #preview { width: 100%; height: auto; background: #000; border-radius: 8px; display: block; }
+  [hidden] { display: none !important; }
+  #mode { margin-bottom: 8px; }
+  #message { min-height: 24px; margin: 12px 0; }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; min-width: 0; }
+  input, button { font: inherit; padding: 8px 12px; border-radius: 6px; border: 1px solid #4a5a60; background: #1b272b; color: inherit; }
+  button { cursor: pointer; }
+  li { margin: 8px 0; }
+  small { color: #9fb0b3; }
+  a { color: #7cc7ff; }
+  #qr { display: inline-block; padding: 12px; margin: 12px 0; background: #fff; border-radius: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Face Attend <small id="speed">waiting for a camera</small></h1>
+  <label>View <select id="mode"><option value="live">Live video</option><option value="ai">Analyzed frame</option></select></label>
+  <img id="preview" src="/preview" width="640" height="480" alt="Live camera">
+  <canvas id="view" width="640" height="480" hidden></canvas>
+  <div id="detections"></div>
+  <div id="message" role="status"></div>
+  <form id="register">
+    <input id="name" aria-label="Name" placeholder="Name" maxlength="40" required>
+    <button>Register face</button>
+  </form>
+  <ul id="people"></ul>
+  <details id="phone">
+    <summary>Use a phone as the camera</summary>
+    <p>Connect the phone to the same Wi-Fi as the board, scan the code and accept the certificate warning.</p>
+    <div id="qr"></div>
+    <div><a id="phoneLink" target="_blank" rel="noopener"></a></div>
+  </details>
+</main>
+<script src="/qrcode.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $("view"), ctx = canvas.getContext("2d");
+let shownNames = "", lastNumber = 0;
+
+async function post(action, name) {
+  const reply = await fetch(`/${action}?name=${encodeURIComponent(name)}`, { method: "POST" });
+  $("message").textContent = (await reply.json()).message;
+}
+
+$("register").onsubmit = event => {
+  event.preventDefault();
+  post("register", $("name").value);
+  $("name").value = "";
+};
+
+function showPeople(names) {
+  const key = JSON.stringify(names);
+  if (key === shownNames) return;
+  shownNames = key;
+  $("people").replaceChildren(...names.map(name => {
+    const item = document.createElement("li"), button = document.createElement("button");
+    button.textContent = "Remove";
+    button.onclick = () => confirm(`Remove ${name}?`) && post("remove", name);
+    item.append(name + " ", button);
+    return item;
+  }));
+}
+
+function faceText(face) {
+  return !face.real ? `FAKE ${Math.round((1 - face.live) * 100)}%` : `${face.name || "Unknown"} · ${face.emotion || "…"}`;
+}
+
+function draw(image, state) {
+  if (canvas.width !== image.width) canvas.width = image.width;
+  if (canvas.height !== image.height) canvas.height = image.height;
+  ctx.drawImage(image, 0, 0);
+  ctx.font = "18px system-ui, sans-serif";
+  ctx.lineWidth = 3;
+  for (const face of state.faces) {
+    const [x, y, w, h] = face.box;
+    const color = !face.real ? "#ff5a4f" : face.name ? "#4cd37b" : "#ffd24a";
+    const text = faceText(face);
+    ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.strokeRect(x, y, w, h);
+    const top = Math.max(y - 26, 0);
+    ctx.fillRect(x - 1, top, ctx.measureText(text).width + 12, 26);
+    ctx.fillStyle = "#000";
+    ctx.fillText(text, x + 5, top + 19);
+  }
+}
+
+$("phone").ontoggle = async () => {
+  if (!$("phone").open || $("phoneLink").href) return;
+  const { url } = await (await fetch("/phone-url")).json();
+  $("phoneLink").href = $("phoneLink").textContent = url;
+  new QRCode($("qr"), { text: url, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M });
+};
+
+const preview = $("preview"), mode = $("mode");
+let lastUpdate = 0;
+let previewRetry;
+preview.onerror = () => {
+  clearTimeout(previewRetry);
+  if (mode.value === "live") previewRetry = setTimeout(() => { preview.src = "/preview"; }, 1000);
+};
+mode.onchange = () => {
+  clearTimeout(previewRetry);
+  const live = mode.value === "live";
+  preview.hidden = !live;
+  canvas.hidden = live;
+  if (live) preview.src = "/preview";
+  else preview.removeAttribute("src");
+  lastNumber = 0;
+  $("detections").textContent = "";
+};
+
+async function loop() {
+  const live = mode.value === "live";
+  try {
+    const reply = await fetch(live ? "/state" : `/frame?after=${lastNumber}`, {cache: "no-store"});
+    if (!reply.ok) throw new Error("Frame request failed");
+    if (reply.status === 200 && live === (mode.value === "live")) {
+      const state = live ? await reply.json() : JSON.parse(reply.headers.get("X-State"));
+      if (!live) {
+        const image = await createImageBitmap(await reply.blob());
+        draw(image, state);
+        image.close();
+      }
+      preview.style.visibility = "visible";
+      lastNumber = state.number;
+      lastUpdate = performance.now();
+      $("speed").textContent = `Camera ${state.camera_fps} FPS · AI ${state.fps} FPS`;
+      if (live) {
+        const faces = [...state.faces].sort((a, b) => a.box[0] - b.box[0]);
+        $("detections").textContent = !state.number ? "Waiting for AI" : faces.length ? "Last AI result (left to right): " + faces.map(faceText).join(" | ") : "No faces detected";
+      }
+      $("message").textContent = state.message;
+      showPeople(state.names);
+    } else if (performance.now() - lastUpdate > 2000) {
+      $("speed").textContent = "waiting for a camera";
+      preview.style.visibility = "hidden";
+      $("detections").textContent = "";
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  } catch (error) {
+    $("speed").textContent = "no connection to the board";
+    $("detections").textContent = "";
+    preview.style.visibility = "hidden";
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+  setTimeout(loop, live ? 150 : 20);
+}
+loop();
+</script>
+</body>
+</html>
